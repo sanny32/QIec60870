@@ -4,18 +4,28 @@ qiec_module(QtIec60870Core
     ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecasdubuilder.h
     ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecasducodec.h
     ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecasduvalidator.h
+    ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qieccommandhandler.h
     ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecendpoint.h
     ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecenums.h
     ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecfiletransfer.h
     ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecinformationobject.h
+    ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecmasterapplication.h
     ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecservices.h
+    ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecslaveapplication.h
     ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiectime.h
+    ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiectransaction.h
+    ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiectransactionmanager.h
     ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiectypes.h
     qiecasdubuilder.cpp
     qiecasducodec.cpp
     qiecasduformat_p.h
     qiecasduvalidator.cpp
+    qieccommandhandler.cpp
     qiecfiletransfer.cpp
+    qiecmasterapplication.cpp
+    qiecprocedure_p.h
     qiecservices.cpp
+    qiecslaveapplication.cpp
     qiectime.cpp
+    qiectransactionmanager.cpp
 )

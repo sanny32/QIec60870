@@ -19,3 +19,7 @@ add_test(NAME filetransfer COMMAND tst_filetransfer)
 add_executable(tst_application tst_application.cpp)
 target_link_libraries(tst_application PRIVATE QtIec60870Core)
 add_test(NAME application COMMAND tst_application)
+
+add_executable(tst_procedures tst_procedures.cpp)
+target_link_libraries(tst_procedures PRIVATE QtIec60870Core)
+add_test(NAME procedures COMMAND tst_procedures)
