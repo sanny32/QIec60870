@@ -8,6 +8,25 @@
 #include <type_traits>
 
 namespace QIecPrivate {
+inline bool readsCounters(const QIecAsdu &a)
+{
+    if (a.typeId != QIecTypeId::C_CI_NA_1 || a.objects.size() != 1)
+        return false;
+    const auto *cmd = std::get_if<QIecCounterInterrogationCommand>(&a.objects.first().payload);
+    return cmd && cmd->freeze == QIecCounterInterrogationCommand::Freeze::Read;
+}
+
+inline quint8 parameterKind(const QIecInformationObject::Payload &payload)
+{
+    return std::visit([](const auto &v) -> quint8 {
+        using T = std::decay_t<decltype(v)>;
+        if constexpr (std::is_same_v<T, QIecNormalizedParameter> || std::is_same_v<T, QIecScaledParameter>
+                      || std::is_same_v<T, QIecFloatParameter>)
+            return v.qualifier & 0x3f;
+        return 0;
+    }, payload);
+}
+
 inline bool isCommand(quint8 t)
 {
     return (t >= 45 && t <= 51) || (t >= 58 && t <= 64);

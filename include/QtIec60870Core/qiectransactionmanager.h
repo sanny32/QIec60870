@@ -34,6 +34,8 @@ signals:
     void unmatchedAsdu(QIecAsdu asdu);
 
 private:
+    friend class QIecMasterApplication;
+    bool sendDelay(const QIecAsdu &a);
     using Pending = QSharedPointer<QIecTransaction>;
     void receive(QIecAsdu asdu);
     void finish(Pending tx, QIecTransaction::State state);

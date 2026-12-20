@@ -23,3 +23,7 @@ add_test(NAME application COMMAND tst_application)
 add_executable(tst_procedures tst_procedures.cpp)
 target_link_libraries(tst_procedures PRIVATE QtIec60870Core)
 add_test(NAME procedures COMMAND tst_procedures)
+
+add_executable(tst_systemservices tst_systemservices.cpp)
+target_link_libraries(tst_systemservices PRIVATE QtIec60870Core)
+add_test(NAME systemservices COMMAND tst_systemservices)

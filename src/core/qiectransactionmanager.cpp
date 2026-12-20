@@ -16,6 +16,24 @@ bool sameSource(const QIecAsdu &a, const QIecAsdu &b)
         && a.cause.test == b.cause.test;
 }
 
+// Some ACT_CON responses report a measured or applied value instead of echoing it.
+bool matchesReply(const QIecAsdu &request, const QIecAsdu &reply, const QIecApplicationParameters &p)
+{
+    if (request.typeId != reply.typeId)
+        return false;
+    if (reply.cause.code == C::ActivationConfirmation) {
+        if (request.typeId == T::C_CD_NA_1 || request.typeId == T::C_CS_NA_1)
+            return true; // Single IOA zero, source already matched.
+        if (request.typeId >= T::P_ME_NA_1 && request.typeId <= T::P_ME_NC_1) {
+            const auto &req = request.objects.first();
+            const auto &res = reply.objects.first();
+            return req.address == res.address
+                && QIecPrivate::parameterKind(req.payload) == QIecPrivate::parameterKind(res.payload);
+        }
+    }
+    return QIecPrivate::echoes(request, reply, p);
+}
+
 bool matchesData(const QIecAsdu &request, const QIecAsdu &data)
 {
     if (request.typeId == T::C_RD_NA_1)
@@ -47,6 +65,14 @@ QIecTransactionManager::~QIecTransactionManager()
 {
     for (const auto &tx : std::as_const(m_pending))
         tx->m_state = State::Disconnected;
+}
+
+bool QIecTransactionManager::sendDelay(const QIecAsdu &a)
+{
+    if (!m_endpoint || !QIecPrivate::validControl(a, m_validator, &m_error))
+        return false;
+    m_endpoint->sendAsdu(a);
+    return true;
 }
 
 QIecTransaction::Handle QIecTransactionManager::start(const QIecAsdu &a, int timeoutMs, bool autoExecute)
@@ -81,6 +107,8 @@ QIecTransaction::Handle QIecTransactionManager::start(const QIecAsdu &a, int tim
     // Register before sending: an in-process peer can answer synchronously.
     m_pending.insert(tx->id(), tx);
     schedule();
+    if (a.typeId == T::C_CD_NA_1)
+        tx->m_elapsed.start();
     m_endpoint->sendAsdu(a);
     return tx;
 }
@@ -154,7 +182,7 @@ void QIecTransactionManager::receive(QIecAsdu a)
                 finish(tx, State::Completed);
             return;
         }
-        if (a.typeId != request.typeId || !QIecPrivate::echoes(request, a, monitor.parameters))
+        if (!matchesReply(request, a, monitor.parameters))
             continue;
 
         const auto c = a.cause.code;
@@ -177,9 +205,13 @@ void QIecTransactionManager::receive(QIecAsdu a)
             finish(tx, State::Rejected);
             return;
         }
+        if (request.typeId == T::C_CD_NA_1) {
+            const auto peerMs = std::get<QIecDelayAcquisitionCommand>(a.objects.first().payload).milliseconds;
+            tx->m_delayMs = qMax<qint64>(0, tx->m_elapsed.elapsed() - peerMs) / 2;
+        }
         const bool execute = tx->m_autoExecute;
         const bool wait = !deactivation && (request.typeId == T::C_IC_NA_1
-            || request.typeId == T::C_CI_NA_1
+            || QIecPrivate::readsCounters(request)
             || (QIecPrivate::isCommand(request.typeId) && !QIecPrivate::isSelect(request)));
         if (wait)
             tx->m_state = State::AwaitingTermination;
