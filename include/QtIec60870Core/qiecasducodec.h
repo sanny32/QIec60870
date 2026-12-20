@@ -10,7 +10,7 @@
 #include <optional>
 
 // One complete ASDU without link or APCI framing. Supported type IDs:
-// 1–4, 9–16, 21, 30, 31, 34–37, 45, 46, 58, 59, 70 and 100–107.
+// 1–21, 30–40, 45–51, 58–64, 70, 100–107, 110–113 and 120–127.
 // SQ requires consecutive addresses in objects. Time tags retain their raw bytes.
 // Both operations return nullopt on failure and clear the optional error on success.
 class QIecAsduCodec

@@ -4,9 +4,11 @@
 #include <QtIec60870Core/qiecasducodec.h>
 #include <QtIec60870Core/qiecservices.h>
 #include <QtCore/QDebug>
+#include <bitset>
 
 namespace {
 const QIecAsduCodec codec;
+std::bitset<256> checkedTypes;
 
 // Keep checks active in Release builds too.
 #define CHECK(expr) do { if (!(expr)) qFatal("Line %d: %s", __LINE__, #expr); } while (false)
@@ -46,6 +48,7 @@ void checkWire(const QIecAsdu &asdu, const QByteArray &bytes, QIecApplicationPar
             CHECK(t->bytes == std::get<QIecCP56Time2a>(expected.timestamp).bytes);
     }
     CHECK(codec.encode(*decoded, p) == encoded);
+    checkedTypes.set(asdu.typeId);
 }
 
 void testTypes()
@@ -94,6 +97,159 @@ void testTypes()
               QByteArray::fromHex("64 01 06 03 2a00 000000 14"));
     checkWire(QIecServices::generalInterrogation(42),
               QByteArray::fromHex("64 01 06 2a 00 14"), {1, 1, 1});
+}
+
+void testMonitoring()
+{
+    const QIecCP24Time2a t3{{1, 2, 3}};
+    const QIecCP56Time2a t7{{1, 2, 3, 4, 5, 6, 7}};
+    const QIecStepPosition step{-64, true, {true, false, false, false, true}};
+    const QIecBitString bits{0x89abcdef, {false, true}};
+    const QIecProtectionQuality quality{true, false, true, false, true};
+    const QIecProtectionEvent event{QIecDoubleState::On, quality, 59999};
+    const QIecProtectionStart start{0x31, quality, 0x1234};
+    const QIecProtectionOutput output{0x0a, quality, 0x5678};
+    const QIecPackedSinglePoints packed{0x8001, 0x0102, {false, false, false, true}};
+
+    struct Vector {
+        quint8 type;
+        QIecInformationObject::Payload payload;
+        QIecInformationObject::Timestamp time;
+        const char *hex;
+    };
+    const Vector vectors[] = {
+        {5, step, {}, "c0 81"}, {6, step, t3, "c0 81 010203"},
+        {7, bits, {}, "efcdab89 10"}, {8, bits, t3, "efcdab89 10 010203"},
+        {17, event, t3, "aa 5fea 010203"}, {18, start, t3, "31 a8 3412 010203"},
+        {19, output, t3, "0a a8 7856 010203"}, {20, packed, {}, "0180 0201 40"},
+        {32, step, t7, "c0 81 01020304050607"}, {33, bits, t7, "efcdab89 10 01020304050607"},
+        {38, event, t7, "aa 5fea 01020304050607"}, {39, start, t7, "31 a8 3412 01020304050607"},
+        {40, output, t7, "0a a8 7856 01020304050607"}
+    };
+    for (const auto &v : vectors) {
+        const QIecAsdu a{v.type, {3}, 1, false, {{2, v.payload, v.time}}};
+        checkWire(a, QByteArray(1, char(v.type)) + QByteArray::fromHex("01 03 01 02")
+                     + QByteArray::fromHex(v.hex), {1, 1, 1});
+    }
+    checkWire({5, {3}, 1, true, {{2, step, {}}, {3, QIecStepPosition{63, false, {}}, {}}}},
+              QByteArray::fromHex("05 82 03 01 02 c081 3f00"), {1, 1, 1});
+    const auto decoded = codec.decode(QByteArray::fromHex("05 01 03 01 02 ff00"), {1, 1, 1});
+    CHECK(decoded && std::get<QIecStepPosition>(decoded->objects.first().payload).value == -1);
+    checkWire({17, {3}, 1, false, {{2, event, t3}, {4, event, t3}}},
+              QByteArray::fromHex("11 02 03 01 02 aa5fea010203 04 aa5fea010203"), {1, 1, 1});
+}
+
+void testControlsAndParameters()
+{
+    const QIecCP56Time2a time{{1, 2, 3, 4, 5, 6, 7}};
+    struct Command {
+        quint8 type;
+        QIecInformationObject::Payload payload;
+        const char *hex;
+    };
+    const Command commands[] = {
+        {47, QIecRegulatingCommand{QIecRegulatingCommand::Direction::Higher, true, 3}, "8e"},
+        {48, QIecNormalizedSetpoint{-32768, true, 127}, "0080 ff"},
+        {49, QIecScaledSetpoint{-2, false, 1}, "feff 01"},
+        {50, QIecFloatSetpoint{-1.5f, true, 0}, "0000c0bf 80"},
+        {51, QIecBitStringCommand{0x87654321}, "21436587"},
+        {110, QIecNormalizedParameter{32767, 0xc1}, "ff7f c1"},
+        {111, QIecScaledParameter{-1, 0x42}, "ffff 42"},
+        {112, QIecFloatParameter{1.5f, 0x81}, "0000c03f 81"},
+        {113, QIecParameterActivation{3}, "03"}
+    };
+    for (const auto &v : commands) {
+        QIecAsdu a{v.type, {6, 7}, 42, false, {{0x123456, v.payload, {}}}};
+        const auto body = QByteArray::fromHex("01 06 07 2a00 563412") + QByteArray::fromHex(v.hex);
+        checkWire(a, QByteArray(1, char(v.type)) + body);
+        if (v.type <= 51) {
+            a.typeId += 13;
+            a.objects[0].timestamp = time;
+            checkWire(a, QByteArray(1, char(a.typeId)) + body + QByteArray::fromHex("01020304050607"));
+        }
+        a.sequence = true;
+        CHECK(!codec.encode(a, {}));
+        a.sequence = false;
+        a.objects.append(a.objects.first());
+        CHECK(!codec.encode(a, {}));
+    }
+}
+
+void testFiles()
+{
+    const QIecCP56Time2a start{{1, 2, 3, 4, 5, 6, 7}};
+    const QIecCP56Time2a end{{8, 9, 10, 11, 12, 1, 2}};
+    const QIecApplicationParameters p{1, 1, 1};
+    const auto file = [](quint8 type, const QIecInformationObject::Payload &payload) {
+        return QIecAsdu{type, {13}, 1, false, {{2, payload, {}}}};
+    };
+    checkWire(file(120, QIecFileReady{0x1234, 0xabcdef, 0x80}),
+              QByteArray::fromHex("78 01 0d 01 02 3412 efcdab 80"), p);
+    checkWire(file(121, QIecSectionReady{0x1234, 3, 0xffffff, 0}),
+              QByteArray::fromHex("79 01 0d 01 02 3412 03 ffffff 00"), p);
+    checkWire(file(122, QIecFileCall{0x1234, 3, 5}),
+              QByteArray::fromHex("7a 01 0d 01 02 3412 03 05"), p);
+    checkWire(file(123, QIecLastSection{0x1234, 3, 3, 0xde}),
+              QByteArray::fromHex("7b 01 0d 01 02 3412 03 03 de"), p);
+    checkWire(file(124, QIecFileAck{0x1234, 3, 0x24}),
+              QByteArray::fromHex("7c 01 0d 01 02 3412 03 24"), p);
+    checkWire(file(125, QIecFileSegment{0x1234, 3, QByteArray::fromHex("00ff80")}),
+              QByteArray::fromHex("7d 01 0d 01 02 3412 03 03 00ff80"), p);
+    checkWire(file(125, QIecFileSegment{1, 1, {}}),
+              QByteArray::fromHex("7d 01 0d 01 02 0100 01 00"), p);
+    QIecAsdu directory{126, {13}, 1, true,
+                       {{2, QIecDirectoryEntry{1, 0xabc123, 0}, start},
+                        {3, QIecDirectoryEntry{2, 123, 0x20}, end}}};
+    checkWire(directory, QByteArray::fromHex("7e 82 0d 01 02 0100 23c1ab 00 01020304050607"
+                                             " 0200 7b0000 20 08090a0b0c0102"), p);
+    directory.sequence = false;
+    CHECK(!codec.encode(directory, p));
+    checkWire(file(127, QIecQueryLog{0x1234, start, end}),
+              QByteArray::fromHex("7f 01 0d 01 02 3412 01020304050607 08090a0b0c0102"), p);
+
+    CHECK(!codec.encode(file(120, QIecFileReady{1, 0x1000000, 0}), p));
+    CHECK(!codec.encode(file(121, QIecSectionReady{1, 1, 0x1000000, 0}), p));
+    CHECK(!codec.encode(file(125, QIecFileAck{}), p));
+    for (const auto params : {p, QIecApplicationParameters{}}) {
+        const bool compact = params.commonAddressSize == 1;
+        const auto header = QByteArray::fromHex(compact ? "7d010d0102010001" : "7d010d000100020000010001");
+        const auto capacity = params.maxAsduSize - header.size() - 1;
+        const QByteArray data(capacity, char(0xab));
+        checkWire(file(125, QIecFileSegment{1, 1, data}), header + char(capacity) + data, params);
+        CHECK(!codec.encode(file(125, QIecFileSegment{1, 1, data + 'x'}), params));
+        CHECK(!codec.decode(header + char(capacity + 1) + data + 'x', params));
+        CHECK(!codec.decode(header + char(capacity - 1) + data, params));
+    }
+}
+
+void testInvalidElements()
+{
+    const QIecApplicationParameters p{1, 1, 1};
+    const QIecCP24Time2a time{{1, 2, 3}};
+    const auto invalid = [&](quint8 type, QIecInformationObject::Payload payload,
+                             QIecInformationObject::Timestamp stamp = {}) {
+        CHECK(!codec.encode({type, {3}, 1, false, {{2, payload, stamp}}}, p));
+    };
+    invalid(5, QIecStepPosition{-65, false, {}});
+    invalid(5, QIecStepPosition{64, true, {}});
+    invalid(17, QIecProtectionEvent{QIecDoubleState::Off, {}, 60000}, time);
+    invalid(18, QIecProtectionStart{64, {}, 0}, time);
+    invalid(19, QIecProtectionOutput{16, {}, 0}, time);
+    invalid(47, QIecRegulatingCommand{QIecRegulatingCommand::Direction::Lower, false, 32});
+    invalid(48, QIecNormalizedSetpoint{0, false, 128});
+    invalid(49, QIecScaledSetpoint{0, false, 128});
+    invalid(50, QIecFloatSetpoint{0, true, 128});
+    invalid(110, QIecNormalizedSetpoint{});
+    invalid(127, QIecQueryLog{}, time);
+    for (const auto hex : {"05 01 03 01 02 00 04", "07 01 03 01 02 01020304 02",
+                           "14 01 03 01 02 01020304 08", "11 01 03 01 02 04 0000 010203",
+                           "12 01 03 01 02 40 00 0000 010203", "13 01 03 01 02 01 01 0000 010203",
+                           "2f 01 06 01 02 00", "2f 01 06 01 02 03", "71 81 06 01 02 01",
+                           "7d 81 0d 01 02 01000100", "7d 02 0d 01 02 01000100 03 01000100",
+                           "7e 01 0d 01 02 0100 000000 00 01020304050607"}) {
+        QString error;
+        CHECK(!codec.decode(QByteArray::fromHex(hex), p, &error) && !error.isEmpty());
+    }
 }
 
 void testSystemServices()
@@ -264,8 +420,20 @@ void testErrors()
 int main()
 {
     testTypes();
+    testMonitoring();
+    testControlsAndParameters();
+    testFiles();
+    testInvalidElements();
     testSystemServices();
     testIntegratedTotals();
     testAddresses();
     testErrors();
+    // Require a successful reference vector for every supported Type ID.
+    for (int id = 0; id < 256; ++id) {
+        const bool supported = (id >= 1 && id <= 21) || (id >= 30 && id <= 40)
+            || (id >= 45 && id <= 51) || (id >= 58 && id <= 64) || id == 70
+            || (id >= 100 && id <= 107) || (id >= 110 && id <= 113) || (id >= 120 && id <= 127);
+        if (checkedTypes.test(id) != supported)
+            qFatal("Unexpected ASDU test coverage for type %d", id);
+    }
 }
