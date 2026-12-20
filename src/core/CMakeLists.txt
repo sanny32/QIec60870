@@ -1,13 +1,21 @@
 qiec_module(QtIec60870Core
     ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecapplicationparameters.h
     ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecasdu.h
+    ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecasdubuilder.h
     ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecasducodec.h
+    ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecasduvalidator.h
     ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecendpoint.h
-    ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecinformationobject.h
+    ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecenums.h
     ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecfiletransfer.h
+    ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecinformationobject.h
     ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecservices.h
+    ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiectime.h
     ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiectypes.h
+    qiecasdubuilder.cpp
     qiecasducodec.cpp
+    qiecasduformat_p.h
+    qiecasduvalidator.cpp
     qiecfiletransfer.cpp
     qiecservices.cpp
+    qiectime.cpp
 )

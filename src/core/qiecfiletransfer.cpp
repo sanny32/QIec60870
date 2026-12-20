@@ -6,10 +6,9 @@
 #include <utility>
 
 namespace {
-constexpr quint8 fileCause = 13;
-constexpr quint8 selectFile = 1, requestFile = 2, deactivateFile = 3, requestSection = 6;
-constexpr quint8 lastSection = 1, abortFile = 2, lastSegment = 3;
-constexpr quint8 fileOk = 1, fileError = 2, sectionOk = 3, sectionError = 4;
+using Call = QIecFileQualifier;
+using Last = QIecLastQualifier;
+using Ack = QIecAckQualifier;
 constexpr quint8 checksumError = 0x20;
 constexpr int maxRetries = 2;
 
@@ -29,7 +28,7 @@ QIecFileTransfer::QIecFileTransfer(Address address, QIecApplicationParameters pa
 
 void QIecFileTransfer::queue(quint8 type, const QIecInformationObject::Payload &payload)
 {
-    m_pending = QIecAsdu{type, {fileCause, m_address.originatorAddress}, m_address.commonAddress,
+    m_pending = QIecAsdu{type, {QIecCause::FileTransfer, m_address.originatorAddress}, m_address.commonAddress,
                          false, {{m_address.objectAddress, payload, {}}}};
 }
 
@@ -44,7 +43,7 @@ bool QIecFileTransfer::begin()
     if (m_state != State::Idle)
         return false;
     // Section ready is the largest fixed message (seven payload bytes).
-    queue(121, QIecSectionReady{m_address.file, 1, 0, 0});
+    queue(QIecTypeId::F_SR_NA_1, QIecSectionReady{m_address.file, 1, 0, 0});
     const auto probe = QIecAsduCodec{}.encode(*m_pending, m_parameters, &m_error);
     m_pending.reset();
     if (!probe) {
@@ -60,7 +59,7 @@ bool QIecFileTransfer::request(quint32 maxBytes)
     if (!begin())
         return false;
     m_limit = maxBytes;
-    queue(122, QIecFileCall{m_address.file, 0, selectFile});
+    queue(QIecTypeId::F_SC_NA_1, QIecFileCall{m_address.file, 0, Call::SelectFile});
     m_phase = Phase::FileReady;
     return true;
 }
@@ -92,9 +91,9 @@ void QIecFileTransfer::cancel()
     if (m_state != State::Active)
         return;
     if (m_serving)
-        queue(123, QIecLastSection{m_address.file, m_section, abortFile, 0});
+        queue(QIecTypeId::F_LS_NA_1, QIecLastSection{m_address.file, m_section, Last::AbortFile, 0});
     else
-        queue(122, QIecFileCall{m_address.file, 0, deactivateFile});
+        queue(QIecTypeId::F_SC_NA_1, QIecFileCall{m_address.file, 0, Call::DeactivateFile});
     m_state = State::Cancelled;
 }
 
@@ -103,22 +102,22 @@ void QIecFileTransfer::offerSection()
     m_position = 0;
     m_sectionSum = 0;
     m_sectionLength = qMin(m_sectionSize, m_length - m_offset);
-    queue(121, QIecSectionReady{m_address.file, m_section, m_sectionLength, 0});
+    queue(QIecTypeId::F_SR_NA_1, QIecSectionReady{m_address.file, m_section, m_sectionLength, 0});
     m_phase = Phase::SectionCall;
 }
 
 bool QIecFileTransfer::handleCall(const QIecFileCall &call)
 {
-    if (call.qualifier == deactivateFile) {
+    if (call.qualifier == Call::DeactivateFile) {
         m_pending.reset();
         m_state = State::Cancelled;
-    } else if (m_phase == Phase::Select && call.qualifier == selectFile && !call.section) {
-        queue(120, QIecFileReady{m_address.file, m_length, 0});
+    } else if (m_phase == Phase::Select && call.qualifier == Call::SelectFile && !call.section) {
+        queue(QIecTypeId::F_FR_NA_1, QIecFileReady{m_address.file, m_length, 0});
         m_phase = Phase::FileCall;
-    } else if (m_phase == Phase::FileCall && call.qualifier == requestFile && !call.section) {
+    } else if (m_phase == Phase::FileCall && call.qualifier == Call::RequestFile && !call.section) {
         m_section = 1;
         offerSection();
-    } else if (m_phase == Phase::SectionCall && call.qualifier == requestSection
+    } else if (m_phase == Phase::SectionCall && call.qualifier == Call::RequestSection
                && call.section == m_section) {
         m_phase = Phase::Sending;
     } else {
@@ -138,9 +137,9 @@ std::optional<QIecAsdu> QIecFileTransfer::takeOutgoing()
             const auto bytes = m_data.mid(m_offset + m_position, count);
             m_sectionSum += checksum(bytes);
             m_position += count;
-            queue(125, QIecFileSegment{m_address.file, m_section, bytes});
+            queue(QIecTypeId::F_SG_NA_1, QIecFileSegment{m_address.file, m_section, bytes});
         } else {
-            queue(123, QIecLastSection{m_address.file, m_section, lastSegment, m_sectionSum});
+            queue(QIecTypeId::F_LS_NA_1, QIecLastSection{m_address.file, m_section, Last::EndOfSection, m_sectionSum});
             m_phase = Phase::SectionAck;
         }
     }
@@ -151,9 +150,9 @@ bool QIecFileTransfer::handleAck(const QIecFileAck &ack)
 {
     const int code = ack.qualifier & 0x0f;
     if (m_phase == Phase::FileAck && (!ack.section || ack.section == m_section)) {
-        if (ack.qualifier == fileOk)
+        if (ack.qualifier == Ack::FileAccepted)
             m_state = State::Completed;
-        else if (code == fileError)
+        else if (code == Ack::FileRejected)
             fail(QStringLiteral("Remote file rejection"));
         else
             return false;
@@ -161,22 +160,22 @@ bool QIecFileTransfer::handleAck(const QIecFileAck &ack)
     }
     if (m_phase != Phase::SectionAck || ack.section != m_section)
         return false;
-    if (code == sectionError) {
+    if (code == Ack::SectionRejected) {
         if (++m_retries <= maxRetries) {
             offerSection();
         } else {
-            queue(123, QIecLastSection{m_address.file, m_section, abortFile, 0});
+            queue(QIecTypeId::F_LS_NA_1, QIecLastSection{m_address.file, m_section, Last::AbortFile, 0});
             fail(QStringLiteral("Section retry limit exceeded"));
         }
         return true;
     }
-    if (ack.qualifier != sectionOk)
+    if (ack.qualifier != Ack::SectionAccepted)
         return false;
     m_fileSum += m_sectionSum;
     m_offset += m_sectionLength;
     m_retries = 0;
     if (m_offset == m_length) {
-        queue(123, QIecLastSection{m_address.file, m_section, lastSection, m_fileSum});
+        queue(QIecTypeId::F_LS_NA_1, QIecLastSection{m_address.file, m_section, Last::EndOfFile, m_fileSum});
         m_phase = Phase::FileAck;
     } else {
         ++m_section;
@@ -187,37 +186,37 @@ bool QIecFileTransfer::handleAck(const QIecFileAck &ack)
 
 bool QIecFileTransfer::handleEnd(const QIecLastSection &end)
 {
-    if (end.qualifier == abortFile) {
+    if (end.qualifier == Last::AbortFile) {
         m_pending.reset();
         m_state = State::Cancelled;
         return true;
     }
-    if (end.qualifier == lastSection && (m_phase == Phase::FileEnd
+    if (end.qualifier == Last::EndOfFile && (m_phase == Phase::FileEnd
         || m_phase == Phase::SectionReady || m_phase == Phase::Receiving)) {
         if (end.section && end.section != m_section)
             return false;
         if (m_offset != m_length || m_phase == Phase::Receiving) {
-            queue(124, QIecFileAck{m_address.file, end.section, fileError});
+            queue(QIecTypeId::F_AF_NA_1, QIecFileAck{m_address.file, end.section, Ack::FileRejected});
             fail(QStringLiteral("Incomplete file"));
         } else if (end.checksum != m_fileSum) {
-            queue(124, QIecFileAck{m_address.file, end.section, fileError | checksumError});
+            queue(QIecTypeId::F_AF_NA_1, QIecFileAck{m_address.file, end.section, Ack::FileRejected | checksumError});
             fail(QStringLiteral("File checksum mismatch"));
         } else {
-            queue(124, QIecFileAck{m_address.file, end.section, fileOk});
+            queue(QIecTypeId::F_AF_NA_1, QIecFileAck{m_address.file, end.section, Ack::FileAccepted});
             m_state = State::Completed;
         }
         return true;
     }
-    if (m_phase != Phase::Receiving || end.qualifier != lastSegment || end.section != m_section)
+    if (m_phase != Phase::Receiving || end.qualifier != Last::EndOfSection || end.section != m_section)
         return false;
 
     if (m_position != m_sectionLength || end.checksum != m_sectionSum) {
         m_data.truncate(m_offset);
         if (++m_retries > maxRetries) {
-            queue(122, QIecFileCall{m_address.file, 0, deactivateFile});
+            queue(QIecTypeId::F_SC_NA_1, QIecFileCall{m_address.file, 0, Call::DeactivateFile});
             fail(QStringLiteral("Section retry limit exceeded"));
         } else {
-            queue(124, QIecFileAck{m_address.file, m_section, sectionError | checksumError});
+            queue(QIecTypeId::F_AF_NA_1, QIecFileAck{m_address.file, m_section, Ack::SectionRejected | checksumError});
             m_phase = Phase::SectionReady;
         }
         return true;
@@ -226,15 +225,16 @@ bool QIecFileTransfer::handleEnd(const QIecLastSection &end)
     m_offset += m_sectionLength;
     m_fileSum += m_sectionSum;
     m_retries = 0;
-    queue(124, QIecFileAck{m_address.file, m_section, sectionOk});
+    queue(QIecTypeId::F_AF_NA_1, QIecFileAck{m_address.file, m_section, Ack::SectionAccepted});
     m_phase = m_offset == m_length ? Phase::FileEnd : Phase::SectionReady;
     return true;
 }
 
 bool QIecFileTransfer::receive(const QIecAsdu &asdu)
 {
-    if (m_state != State::Active || asdu.typeId < 120 || asdu.typeId > 125
-        || asdu.commonAddress != m_address.commonAddress || asdu.cause.code != fileCause
+    if (m_state != State::Active || asdu.typeId < QIecTypeId::F_FR_NA_1
+        || asdu.typeId > QIecTypeId::F_SG_NA_1
+        || asdu.commonAddress != m_address.commonAddress || asdu.cause.code != QIecCause::FileTransfer
         || asdu.cause.originatorAddress != m_address.originatorAddress || asdu.cause.test
         || asdu.objects.size() != 1 || asdu.objects.first().address != m_address.objectAddress)
         return false;
@@ -247,9 +247,9 @@ bool QIecFileTransfer::receive(const QIecAsdu &asdu)
     const auto *call = std::get_if<QIecFileCall>(&payload);
     const auto *end = std::get_if<QIecLastSection>(&payload);
     if (!asdu.cause.negative) {
-        if (m_serving && matches(call) && call->qualifier == deactivateFile)
+        if (m_serving && matches(call) && call->qualifier == Call::DeactivateFile)
             return handleCall(*call);
-        if (!m_serving && matches(end) && end->qualifier == abortFile)
+        if (!m_serving && matches(end) && end->qualifier == Last::AbortFile)
             return handleEnd(*end);
     }
     if (m_pending)
@@ -277,11 +277,11 @@ bool QIecFileTransfer::receive(const QIecAsdu &asdu)
         if (ready->qualifier & 0x80) {
             fail(QStringLiteral("Remote file not ready"));
         } else if (ready->length > m_limit) {
-            queue(122, QIecFileCall{m_address.file, 0, deactivateFile});
+            queue(QIecTypeId::F_SC_NA_1, QIecFileCall{m_address.file, 0, Call::DeactivateFile});
             fail(QStringLiteral("File exceeds receive limit"));
         } else {
             m_length = ready->length;
-            queue(122, QIecFileCall{m_address.file, 0, requestFile});
+            queue(QIecTypeId::F_SC_NA_1, QIecFileCall{m_address.file, 0, Call::RequestFile});
             m_phase = Phase::SectionReady;
         }
         return true;
@@ -294,7 +294,7 @@ bool QIecFileTransfer::receive(const QIecAsdu &asdu)
         if ((ready->qualifier & 0x80) || ready->length > remaining
             || (!ready->length && remaining) || (ready->section == 255 && ready->length < remaining)
             || (m_retries && ready->length != m_sectionLength)) {
-            queue(122, QIecFileCall{m_address.file, 0, deactivateFile});
+            queue(QIecTypeId::F_SC_NA_1, QIecFileCall{m_address.file, 0, Call::DeactivateFile});
             fail(QStringLiteral("Invalid or unavailable file section"));
             return true;
         }
@@ -302,7 +302,7 @@ bool QIecFileTransfer::receive(const QIecAsdu &asdu)
         m_sectionLength = ready->length;
         m_sectionSum = 0;
         m_position = 0;
-        queue(122, QIecFileCall{m_address.file, m_section, requestSection});
+        queue(QIecTypeId::F_SC_NA_1, QIecFileCall{m_address.file, m_section, Call::RequestSection});
         m_phase = Phase::Receiving;
         return true;
     }

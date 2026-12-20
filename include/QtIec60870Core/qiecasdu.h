@@ -9,6 +9,8 @@
 
 struct QIecAsdu
 {
+    QIecTypeId type() const { return QIecTypeId(typeId); }
+
     quint8 typeId = 0;
     QIecCauseOfTransmission cause;
     quint16 commonAddress = 0;

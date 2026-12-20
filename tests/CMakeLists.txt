@@ -15,3 +15,7 @@ add_test(NAME asducodec COMMAND tst_asducodec)
 add_executable(tst_filetransfer tst_filetransfer.cpp)
 target_link_libraries(tst_filetransfer PRIVATE QtIec60870Core)
 add_test(NAME filetransfer COMMAND tst_filetransfer)
+
+add_executable(tst_application tst_application.cpp)
+target_link_libraries(tst_application PRIVATE QtIec60870Core)
+add_test(NAME application COMMAND tst_application)

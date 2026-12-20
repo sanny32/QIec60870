@@ -2,88 +2,15 @@
 // SPDX-License-Identifier: MIT
 
 #include <QtIec60870Core/qiecasducodec.h>
+#include "qiecasduformat_p.h"
 #include <QtCore/QtEndian>
 #include <cstring>
 #include <limits>
 
+using namespace QIecPrivate;
+
 namespace {
 static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559);
-
-enum class Kind {
-    Single, Double, Normalized, Scaled, Floating, NormalizedWithoutQuality,
-    IntegratedTotal, EndOfInitialization, SingleCommand, DoubleCommand, Interrogation,
-    CounterInterrogation, Read, ClockSynchronization, Test, ResetProcess, DelayAcquisition, TimedTest,
-    Step, BitString, ProtectionEvent, ProtectionStart, ProtectionOutput, PackedPoints,
-    Regulating, NormalizedSetpoint, ScaledSetpoint, FloatSetpoint, BitStringCommand,
-    NormalizedParameter, ScaledParameter, FloatParameter, ParameterActivation,
-    FileReady, SectionReady, FileCall, LastSection, FileAck, FileSegment, Directory, QueryLog
-};
-
-struct Format
-{
-    quint8 type;
-    Kind kind;
-    int payloadSize;
-    int timeSize;
-
-    bool requiresZeroAddress() const
-    {
-        return kind == Kind::EndOfInitialization || (type >= 100 && type <= 107 && kind != Kind::Read);
-    }
-
-    bool singleObjectOnly() const
-    {
-        return (type >= 45 && kind != Kind::Directory)
-            || kind == Kind::ProtectionStart || kind == Kind::ProtectionOutput;
-    }
-};
-
-const Format *formatFor(quint8 type)
-{
-    static constexpr Format formats[] = {
-        {1, Kind::Single, 1, 0}, {2, Kind::Single, 1, 3},
-        {3, Kind::Double, 1, 0}, {4, Kind::Double, 1, 3},
-        {5, Kind::Step, 2, 0}, {6, Kind::Step, 2, 3},
-        {7, Kind::BitString, 5, 0}, {8, Kind::BitString, 5, 3},
-        {9, Kind::Normalized, 3, 0}, {10, Kind::Normalized, 3, 3},
-        {11, Kind::Scaled, 3, 0}, {12, Kind::Scaled, 3, 3},
-        {13, Kind::Floating, 5, 0}, {14, Kind::Floating, 5, 3},
-        {15, Kind::IntegratedTotal, 5, 0}, {16, Kind::IntegratedTotal, 5, 3},
-        {17, Kind::ProtectionEvent, 3, 3}, {18, Kind::ProtectionStart, 4, 3},
-        {19, Kind::ProtectionOutput, 4, 3}, {20, Kind::PackedPoints, 5, 0},
-        {21, Kind::NormalizedWithoutQuality, 2, 0},
-        {30, Kind::Single, 1, 7}, {31, Kind::Double, 1, 7},
-        {32, Kind::Step, 2, 7}, {33, Kind::BitString, 5, 7},
-        {34, Kind::Normalized, 3, 7}, {35, Kind::Scaled, 3, 7},
-        {36, Kind::Floating, 5, 7}, {37, Kind::IntegratedTotal, 5, 7},
-        {38, Kind::ProtectionEvent, 3, 7}, {39, Kind::ProtectionStart, 4, 7},
-        {40, Kind::ProtectionOutput, 4, 7},
-        {45, Kind::SingleCommand, 1, 0}, {46, Kind::DoubleCommand, 1, 0},
-        {47, Kind::Regulating, 1, 0}, {48, Kind::NormalizedSetpoint, 3, 0},
-        {49, Kind::ScaledSetpoint, 3, 0}, {50, Kind::FloatSetpoint, 5, 0},
-        {51, Kind::BitStringCommand, 4, 0},
-        {58, Kind::SingleCommand, 1, 7}, {59, Kind::DoubleCommand, 1, 7},
-        {60, Kind::Regulating, 1, 7}, {61, Kind::NormalizedSetpoint, 3, 7},
-        {62, Kind::ScaledSetpoint, 3, 7}, {63, Kind::FloatSetpoint, 5, 7},
-        {64, Kind::BitStringCommand, 4, 7},
-        {70, Kind::EndOfInitialization, 1, 0},
-        {100, Kind::Interrogation, 1, 0}, {101, Kind::CounterInterrogation, 1, 0},
-        {102, Kind::Read, 0, 0}, {103, Kind::ClockSynchronization, 0, 7},
-        {104, Kind::Test, 2, 0}, {105, Kind::ResetProcess, 1, 0},
-        {106, Kind::DelayAcquisition, 2, 0}, {107, Kind::TimedTest, 2, 7},
-        {110, Kind::NormalizedParameter, 3, 0}, {111, Kind::ScaledParameter, 3, 0},
-        {112, Kind::FloatParameter, 5, 0}, {113, Kind::ParameterActivation, 1, 0},
-        {120, Kind::FileReady, 6, 0}, {121, Kind::SectionReady, 7, 0},
-        {122, Kind::FileCall, 4, 0}, {123, Kind::LastSection, 5, 0},
-        {124, Kind::FileAck, 4, 0}, {125, Kind::FileSegment, 4, 0}, // Plus LOS bytes
-        {126, Kind::Directory, 6, 7}, {127, Kind::QueryLog, 16, 0}
-    };
-    for (const auto &format : formats) {
-        if (format.type == type)
-            return &format;
-    }
-    return nullptr;
-}
 
 std::nullopt_t fail(QString *error, const QString &message)
 {
@@ -102,9 +29,9 @@ std::optional<int> fixedWireSize(const Format &format, const QIecApplicationPara
 {
     if (count < 1 || count > 127 || (format.singleObjectOnly() && count != 1))
         return fail(error, QStringLiteral("Invalid ASDU object count"));
-    if (format.kind == Kind::Directory && !sequence)
+    if (format.requiresSequence() && !sequence)
         return fail(error, QStringLiteral("File directory requires SQ"));
-    if (sequence && format.kind != Kind::Directory && (format.singleObjectOnly() || format.timeSize))
+    if (sequence && !format.allowsSequence())
         return fail(error, QStringLiteral("SQ is forbidden for this ASDU type"));
 
     const int size = headerSize(p) + (sequence ? 1 : int(count)) * p.informationObjectAddressSize

@@ -30,7 +30,7 @@ struct QIecDoubleCommand
     quint8 qualifier = 0;
 };
 
-struct QIecInterrogationCommand { quint8 qualifier = 20; };
+struct QIecInterrogationCommand { quint8 qualifier = QIecQualifierOfInterrogation::Station; };
 
 struct QIecIntegratedTotal
 {

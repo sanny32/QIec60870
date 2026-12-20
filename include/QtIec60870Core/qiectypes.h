@@ -4,7 +4,8 @@
 #pragma once
 
 #include <QtCore/QtGlobal>
-#include <array>
+#include "qiecenums.h"
+#include "qiectime.h"
 
 struct QIecQuality
 {
@@ -15,18 +16,10 @@ struct QIecQuality
     bool invalid = false;
 };
 
-struct QIecCP24Time2a
-{
-    std::array<quint8, 3> bytes{};
-};
-
-struct QIecCP56Time2a
-{
-    std::array<quint8, 7> bytes{};
-};
-
 struct QIecCauseOfTransmission
 {
+    QIecCause value() const { return QIecCause(code); }
+
     quint8 code = 0;
     quint8 originatorAddress = 0;
     bool negative = false;
