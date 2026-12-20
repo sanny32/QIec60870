@@ -1,0 +1,33 @@
+cmake_minimum_required(VERSION 3.21)
+project(QIec60870 LANGUAGES CXX)
+
+option(QIEC60870_BUILD_101 "Build the serial module" ON)
+option(QIEC60870_BUILD_104 "Build the TCP module" ON)
+
+find_package(Qt6 REQUIRED COMPONENTS Core)
+
+function(qiec_module target)
+    add_library(${target} STATIC ${ARGN})
+    add_library(QIec60870::${target} ALIAS ${target})
+    set_target_properties(${target} PROPERTIES AUTOMOC ON)
+    target_compile_features(${target} PUBLIC cxx_std_17)
+    target_include_directories(${target} PUBLIC "${PROJECT_SOURCE_DIR}/include")
+    target_link_libraries(${target} PUBLIC Qt6::Core)
+endfunction()
+
+add_subdirectory(src/core)
+if(QIEC60870_BUILD_101)
+    find_package(Qt6 REQUIRED COMPONENTS SerialPort)
+    add_subdirectory(src/iec101)
+endif()
+if(QIEC60870_BUILD_104)
+    find_package(Qt6 REQUIRED COMPONENTS Network)
+    add_subdirectory(src/iec104)
+endif()
+
+if(PROJECT_IS_TOP_LEVEL)
+    include(CTest)
+    if(BUILD_TESTING)
+        add_subdirectory(tests)
+    endif()
+endif()

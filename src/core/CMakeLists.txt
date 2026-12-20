@@ -1,0 +1,10 @@
+qiec_module(QtIec60870Core
+    ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecapplicationparameters.h
+    ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecasdu.h
+    ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecasducodec.h
+    ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecendpoint.h
+    ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecinformationobject.h
+    ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecservices.h
+    ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiectypes.h
+    qiecservices.cpp
+)
