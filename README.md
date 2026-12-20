@@ -18,9 +18,7 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-## License
-
-MIT License
+## MIT License
 
 Copyright (c) 2026 Alexandr Ananev
 
