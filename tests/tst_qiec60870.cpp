@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 QIec60870 contributors
+// SPDX-License-Identifier: MIT
+
 #include <QtIec60870Core/qiecasducodec.h>
 #include <QtIec60870Core/qiecservices.h>
 

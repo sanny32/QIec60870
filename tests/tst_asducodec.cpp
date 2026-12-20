@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 QIec60870 contributors
+// SPDX-License-Identifier: MIT
+
 #include <QtIec60870Core/qiecasducodec.h>
 #include <QtIec60870Core/qiecservices.h>
 #include <QtCore/QDebug>
@@ -91,6 +94,64 @@ void testTypes()
               QByteArray::fromHex("64 01 06 03 2a00 000000 14"));
     checkWire(QIecServices::generalInterrogation(42),
               QByteArray::fromHex("64 01 06 2a 00 14"), {1, 1, 1});
+}
+
+void testSystemServices()
+{
+    using Freeze = QIecCounterInterrogationCommand::Freeze;
+    const QIecCP56Time2a time{{0x34, 0x12, 5, 0x86, 7, 8, 0x19}};
+    checkWire(QIecServices::endOfInitialization(42, {2, true}),
+              QByteArray::fromHex("46 01 04 00 2a00 000000 82"));
+    checkWire(QIecServices::counterInterrogation(42),
+              QByteArray::fromHex("65 01 06 00 2a00 000000 05"));
+    checkWire(QIecServices::counterInterrogation(42, {3, Freeze::FreezeWithReset}, 7),
+              QByteArray::fromHex("65 01 06 07 2a00 000000 83"));
+    checkWire(QIecServices::read(42, 0x123456, 7),
+              QByteArray::fromHex("66 01 05 07 2a00 563412"));
+    checkWire(QIecServices::read(42, 0xff), QByteArray::fromHex("66 01 05 2a ff"), {1, 1, 1});
+    checkWire(QIecServices::synchronizeClock(42, time),
+              QByteArray::fromHex("67 01 06 00 2a00 000000 34120586070819"));
+    checkWire(QIecServices::test(42), QByteArray::fromHex("68 01 06 2a 00 aa55"), {1, 1, 1});
+    checkWire(QIecServices::resetProcess(42, 2),
+              QByteArray::fromHex("69 01 06 00 2a00 000000 02"));
+    checkWire(QIecServices::delayAcquisition(42, 59999),
+              QByteArray::fromHex("6a 01 06 2a 00 5fea"), {1, 1, 1});
+    checkWire(QIecServices::timedTest(42, 0xabcd, time),
+              QByteArray::fromHex("6b 01 06 00 2a00 000000 cdab 34120586070819"));
+
+    CHECK(!codec.encode(QIecServices::counterInterrogation(42, {64, Freeze::Read}), {}));
+    CHECK(!codec.encode(QIecServices::counterInterrogation(42, {5, Freeze(4)}), {}));
+    CHECK(!codec.encode(QIecServices::endOfInitialization(42, {128, false}), {}));
+    CHECK(!codec.encode(QIecServices::delayAcquisition(42, 60000), {}));
+    auto clock = QIecServices::synchronizeClock(42, time);
+    clock.objects[0].timestamp = {};
+    CHECK(!codec.encode(clock, {}));
+    auto command = QIecServices::read(42, 1);
+    command.objects.append({2, QIecReadCommand{}, {}});
+    CHECK(!codec.encode(command, {}));
+    for (const auto hex : {"6801062a0055aa", "6a01062a0060ea", "6681052a01",
+                           "6602052a0102", "6901062a0101", "4601042a0100"})
+        CHECK(!codec.decode(QByteArray::fromHex(hex), {1, 1, 1}));
+}
+
+void testIntegratedTotals()
+{
+    const QIecIntegratedTotal total{-2, 31, true, false, true};
+    QIecAsdu a{15, {37}, 42, true, {{1, total, {}}, {2, QIecIntegratedTotal{1, 0, false, true}, {}}}};
+    checkWire(a, QByteArray::fromHex("0f 82 25 00 2a00 010000 feffffff bf 01000000 40"));
+    a.sequence = false;
+    a.objects.removeLast();
+    a.typeId = 16;
+    a.objects[0].timestamp = QIecCP24Time2a{{1, 2, 3}};
+    checkWire(a, QByteArray::fromHex("10 01 25 00 2a00 010000 feffffff bf 010203"));
+    a.typeId = 37;
+    a.objects[0].timestamp = QIecCP56Time2a{{1, 2, 3, 4, 5, 6, 7}};
+    checkWire(a, QByteArray::fromHex("25 01 25 00 2a00 010000 feffffff bf 01020304050607"));
+    a.sequence = true;
+    CHECK(!codec.encode(a, {}));
+    a.sequence = false;
+    a.objects[0].payload = QIecIntegratedTotal{0, 32};
+    CHECK(!codec.encode(a, {}));
 }
 
 void testAddresses()
@@ -203,6 +264,8 @@ void testErrors()
 int main()
 {
     testTypes();
+    testSystemServices();
+    testIntegratedTotals();
     testAddresses();
     testErrors();
 }

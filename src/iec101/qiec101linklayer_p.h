@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 QIec60870 contributors
+// SPDX-License-Identifier: MIT
+
 #pragma once
 
 #include <QtCore/QByteArray>

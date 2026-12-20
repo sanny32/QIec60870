@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 QIec60870 contributors
+// SPDX-License-Identifier: MIT
+
 #include <QtIec60870Core/qiecasducodec.h>
 #include <QtCore/QtEndian>
 #include <cstring>
@@ -8,7 +11,8 @@ static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559);
 
 enum class Kind {
     Single, Double, Normalized, Scaled, Floating, NormalizedWithoutQuality,
-    SingleCommand, DoubleCommand, Interrogation
+    IntegratedTotal, EndOfInitialization, SingleCommand, DoubleCommand, Interrogation,
+    CounterInterrogation, Read, ClockSynchronization, Test, ResetProcess, DelayAcquisition, TimedTest
 };
 
 struct Format
@@ -18,10 +22,15 @@ struct Format
     int payloadSize;
     int timeSize;
 
-    bool isCommand() const
+    bool requiresZeroAddress() const
     {
-        return kind == Kind::SingleCommand || kind == Kind::DoubleCommand
-            || kind == Kind::Interrogation;
+        return kind == Kind::EndOfInitialization || (type >= 100 && kind != Kind::Read);
+    }
+
+    bool singleObjectOnly() const
+    {
+        return requiresZeroAddress() || kind == Kind::Read
+            || kind == Kind::SingleCommand || kind == Kind::DoubleCommand;
     }
 };
 
@@ -33,13 +42,18 @@ const Format *formatFor(quint8 type)
         {9, Kind::Normalized, 3, 0}, {10, Kind::Normalized, 3, 3},
         {11, Kind::Scaled, 3, 0}, {12, Kind::Scaled, 3, 3},
         {13, Kind::Floating, 5, 0}, {14, Kind::Floating, 5, 3},
+        {15, Kind::IntegratedTotal, 5, 0}, {16, Kind::IntegratedTotal, 5, 3},
         {21, Kind::NormalizedWithoutQuality, 2, 0},
         {30, Kind::Single, 1, 7}, {31, Kind::Double, 1, 7},
         {34, Kind::Normalized, 3, 7}, {35, Kind::Scaled, 3, 7},
-        {36, Kind::Floating, 5, 7},
+        {36, Kind::Floating, 5, 7}, {37, Kind::IntegratedTotal, 5, 7},
         {45, Kind::SingleCommand, 1, 0}, {46, Kind::DoubleCommand, 1, 0},
         {58, Kind::SingleCommand, 1, 7}, {59, Kind::DoubleCommand, 1, 7},
-        {100, Kind::Interrogation, 1, 0}
+        {70, Kind::EndOfInitialization, 1, 0},
+        {100, Kind::Interrogation, 1, 0}, {101, Kind::CounterInterrogation, 1, 0},
+        {102, Kind::Read, 0, 0}, {103, Kind::ClockSynchronization, 0, 7},
+        {104, Kind::Test, 2, 0}, {105, Kind::ResetProcess, 1, 0},
+        {106, Kind::DelayAcquisition, 2, 0}, {107, Kind::TimedTest, 2, 7}
     };
     for (const auto &format : formats) {
         if (format.type == type)
@@ -63,9 +77,9 @@ int headerSize(const QIecApplicationParameters &p)
 std::optional<int> wireSize(const Format &format, const QIecApplicationParameters &p,
                             qsizetype count, bool sequence, QString *error)
 {
-    if (count < 1 || count > 127 || (format.isCommand() && count != 1))
+    if (count < 1 || count > 127 || (format.singleObjectOnly() && count != 1))
         return fail(error, QStringLiteral("Invalid ASDU object count"));
-    if (sequence && (format.isCommand() || format.timeSize))
+    if (sequence && (format.singleObjectOnly() || format.timeSize))
         return fail(error, QStringLiteral("SQ is forbidden for this ASDU type"));
 
     const int size = headerSize(p) + (sequence ? 1 : int(count)) * p.informationObjectAddressSize
@@ -166,6 +180,58 @@ bool writePayload(QByteArray &out, Kind kind, const QIecInformationObject::Paylo
         out.append(char((v->select << 7) | (v->qualifier << 2) | quint8(v->value)));
         break;
     }
+    case Kind::IntegratedTotal: {
+        const auto *v = std::get_if<QIecIntegratedTotal>(&payload);
+        if (!v || v->sequenceNumber > 31)
+            return false;
+        appendNumber(out, quint32(v->value), 4);
+        out.append(char(v->sequenceNumber | (v->carry << 5) | (v->adjusted << 6) | (v->invalid << 7)));
+        break;
+    }
+    case Kind::EndOfInitialization: {
+        const auto *v = std::get_if<QIecEndOfInitialization>(&payload);
+        if (!v || v->cause > 127)
+            return false;
+        out.append(char(v->cause | (v->localParametersChanged << 7)));
+        break;
+    }
+    case Kind::CounterInterrogation: {
+        const auto *v = std::get_if<QIecCounterInterrogationCommand>(&payload);
+        if (!v || v->request > 63 || quint8(v->freeze) > 3)
+            return false;
+        out.append(char(v->request | (quint8(v->freeze) << 6)));
+        break;
+    }
+    case Kind::Read:
+        return std::holds_alternative<QIecReadCommand>(payload);
+    case Kind::ClockSynchronization:
+        return std::holds_alternative<QIecClockSynchronizationCommand>(payload);
+    case Kind::Test:
+        if (!std::holds_alternative<QIecTestCommand>(payload))
+            return false;
+        appendNumber(out, 0x55aa, 2);
+        break;
+    case Kind::ResetProcess: {
+        const auto *v = std::get_if<QIecResetProcessCommand>(&payload);
+        if (!v)
+            return false;
+        out.append(char(v->qualifier));
+        break;
+    }
+    case Kind::DelayAcquisition: {
+        const auto *v = std::get_if<QIecDelayAcquisitionCommand>(&payload);
+        if (!v || v->milliseconds > 59999)
+            return false;
+        appendNumber(out, v->milliseconds, 2);
+        break;
+    }
+    case Kind::TimedTest: {
+        const auto *v = std::get_if<QIecTimedTestCommand>(&payload);
+        if (!v)
+            return false;
+        appendNumber(out, v->counter, 2);
+        break;
+    }
     case Kind::Interrogation: {
         const auto *v = std::get_if<QIecInterrogationCommand>(&payload);
         if (!v)
@@ -179,7 +245,8 @@ bool writePayload(QByteArray &out, Kind kind, const QIecInformationObject::Paylo
 
 bool readPayload(const uchar *ptr, Kind kind, QIecInformationObject::Payload &payload)
 {
-    const quint8 first = ptr[0];
+    // C_RD_NA_1 ends immediately after the IOA.
+    const quint8 first = kind == Kind::Read ? 0 : ptr[0];
     switch (kind) {
     case Kind::Single:
         if (first & 0x0e)
@@ -223,6 +290,41 @@ bool readPayload(const uchar *ptr, Kind kind, QIecInformationObject::Payload &pa
             return false;
         payload = QIecDoubleCommand{QIecDoubleCommandState(first & 3), bool(first & 0x80),
                                     quint8((first >> 2) & 31)};
+        break;
+    case Kind::Read:
+        payload = QIecReadCommand{};
+        break;
+    case Kind::ClockSynchronization:
+        payload = QIecClockSynchronizationCommand{};
+        break;
+    case Kind::IntegratedTotal:
+        payload = QIecIntegratedTotal{qFromLittleEndian<qint32>(ptr), quint8(ptr[4] & 31),
+                                      bool(ptr[4] & 0x20), bool(ptr[4] & 0x40), bool(ptr[4] & 0x80)};
+        break;
+    case Kind::EndOfInitialization:
+        payload = QIecEndOfInitialization{quint8(first & 0x7f), bool(first & 0x80)};
+        break;
+    case Kind::CounterInterrogation:
+        payload = QIecCounterInterrogationCommand{quint8(first & 63),
+            QIecCounterInterrogationCommand::Freeze(first >> 6)};
+        break;
+    case Kind::Test:
+        if (qFromLittleEndian<quint16>(ptr) != 0x55aa)
+            return false;
+        payload = QIecTestCommand{};
+        break;
+    case Kind::ResetProcess:
+        payload = QIecResetProcessCommand{first};
+        break;
+    case Kind::DelayAcquisition: {
+        const auto milliseconds = qFromLittleEndian<quint16>(ptr);
+        if (milliseconds > 59999)
+            return false;
+        payload = QIecDelayAcquisitionCommand{milliseconds};
+        break;
+    }
+    case Kind::TimedTest:
+        payload = QIecTimedTestCommand{qFromLittleEndian<quint16>(ptr)};
         break;
     case Kind::Interrogation:
         payload = QIecInterrogationCommand{first};
@@ -283,7 +385,7 @@ std::optional<QByteArray> QIecAsduCodec::encode(const QIecAsdu &asdu,
     for (qsizetype i = 0; i < asdu.objects.size(); ++i) {
         const auto &object = asdu.objects.at(i);
         if (!fits(object.address, p.informationObjectAddressSize)
-            || (format->kind == Kind::Interrogation && object.address != 0))
+            || (format->requiresZeroAddress() && object.address != 0))
             return fail(error, QStringLiteral("Invalid address at object %1").arg(i));
         if (!asdu.sequence || i == 0)
             appendNumber(out, object.address, p.informationObjectAddressSize);
@@ -342,7 +444,7 @@ std::optional<QIecAsdu> QIecAsduCodec::decode(QByteArrayView data,
         else
             object.address = asdu.objects.constLast().address + 1;
         if (!fits(object.address, p.informationObjectAddressSize)
-            || (format->kind == Kind::Interrogation && object.address != 0))
+            || (format->requiresZeroAddress() && object.address != 0))
             return fail(error, QStringLiteral("Invalid address at object %1").arg(i));
 
         if (!readPayload(ptr, format->kind, object.payload))

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 QIec60870 contributors
+// SPDX-License-Identifier: MIT
+
 #pragma once
 
 #include "qiectypes.h"
@@ -28,11 +31,45 @@ struct QIecDoubleCommand
 
 struct QIecInterrogationCommand { quint8 qualifier = 20; };
 
+struct QIecIntegratedTotal
+{
+    qint32 value = 0;
+    quint8 sequenceNumber = 0;
+    bool carry = false;
+    bool adjusted = false;
+    bool invalid = false;
+};
+
+struct QIecEndOfInitialization
+{
+    quint8 cause = 0;
+    bool localParametersChanged = false;
+};
+
+struct QIecCounterInterrogationCommand
+{
+    enum class Freeze : quint8 { Read, FreezeWithoutReset, FreezeWithReset, Reset };
+    quint8 request = 5; // Groups 1–4 or general request (5).
+    Freeze freeze = Freeze::Read;
+};
+
+struct QIecReadCommand {};
+struct QIecClockSynchronizationCommand {};
+struct QIecTestCommand {};
+struct QIecResetProcessCommand { quint8 qualifier = 1; };
+struct QIecDelayAcquisitionCommand { quint16 milliseconds = 0; };
+struct QIecTimedTestCommand { quint16 counter = 0; };
+
 struct QIecInformationObject
 {
     using Payload = std::variant<QIecSinglePoint, QIecDoublePoint, QIecScaledValue,
                                  QIecNormalizedValue, QIecFloatValue, QIecSingleCommand,
-                                 QIecDoubleCommand, QIecInterrogationCommand>;
+                                 QIecDoubleCommand, QIecInterrogationCommand,
+                                 QIecIntegratedTotal, QIecEndOfInitialization,
+                                 QIecCounterInterrogationCommand, QIecReadCommand,
+                                 QIecClockSynchronizationCommand, QIecTestCommand,
+                                 QIecResetProcessCommand, QIecDelayAcquisitionCommand,
+                                 QIecTimedTestCommand>;
     using Timestamp = std::variant<std::monostate, QIecCP24Time2a, QIecCP56Time2a>;
 
     quint32 address = 0;
