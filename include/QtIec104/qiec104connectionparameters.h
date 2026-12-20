@@ -5,6 +5,7 @@
 
 #include <QtCore/QtGlobal>
 #include <chrono>
+#include <limits>
 
 struct QIec104ConnectionParameters
 {
@@ -14,4 +15,15 @@ struct QIec104ConnectionParameters
     std::chrono::seconds t1{15};
     std::chrono::seconds t2{10};
     std::chrono::seconds t3{20};
+    quint16 maxQueuedAsdus = 1024; // Waiting to send, excluding the k in flight.
+
+    constexpr bool isValid() const noexcept
+    {
+        const auto validTimer = [](std::chrono::seconds t) {
+            // QTimer takes a signed millisecond interval.
+            return t.count() > 0 && t.count() <= (std::numeric_limits<int>::max)() / 1000;
+        };
+        return k > 0 && k <= 32767 && w > 0 && w <= 32767 && maxQueuedAsdus > 0
+            && validTimer(t0) && validTimer(t1) && validTimer(t2) && validTimer(t3) && t2 < t1;
+    }
 };
