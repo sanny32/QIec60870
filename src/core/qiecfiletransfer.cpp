@@ -3,6 +3,7 @@
 
 #include <QtIec60870Core/qiecfiletransfer.h>
 #include <QtIec60870Core/qiecasducodec.h>
+#include <QtIec60870Core/qiecasduvalidator.h>
 #include <utility>
 
 namespace {
@@ -42,6 +43,10 @@ bool QIecFileTransfer::begin()
 {
     if (m_state != State::Idle)
         return false;
+    if (!m_address.commonAddress || m_address.commonAddress == (m_parameters.commonAddressSize == 1 ? 255 : 65535)) {
+        fail(QStringLiteral("Expected unicast file address"));
+        return false;
+    }
     // Section ready is the largest fixed message (seven payload bytes).
     queue(QIecTypeId::F_SR_NA_1, QIecSectionReady{m_address.file, 1, 0, 0});
     const auto probe = QIecAsduCodec{}.encode(*m_pending, m_parameters, &m_error);
@@ -54,34 +59,151 @@ bool QIecFileTransfer::begin()
     return true;
 }
 
-bool QIecFileTransfer::request(quint32 maxBytes)
+bool QIecFileTransfer::setDestination(QIODevice &device)
+{
+    if (m_state != State::Idle || !device.isWritable() || device.isTextModeEnabled())
+        return false;
+    m_device = &device;
+    m_useDevice = true;
+    return true;
+}
+
+bool QIecFileTransfer::accept(quint32 maxBytes)
 {
     if (!begin())
         return false;
+    if (m_useDevice && (!m_device || !m_device->isWritable() || m_device->isTextModeEnabled())) {
+        fail(QStringLiteral("Destination unavailable"));
+        return false;
+    }
     m_limit = maxBytes;
-    queue(QIecTypeId::F_SC_NA_1, QIecFileCall{m_address.file, 0, Call::SelectFile});
     m_phase = Phase::FileReady;
+    return true;
+}
+
+bool QIecFileTransfer::request(quint32 maxBytes)
+{
+    if (!accept(maxBytes))
+        return false;
+    queue(QIecTypeId::F_SC_NA_1, QIecFileCall{m_address.file, 0, Call::SelectFile});
+    return true;
+}
+
+bool QIecFileTransfer::requestArchive(QIecCP56Time2a start, QIecCP56Time2a end, quint32 maxBytes)
+{
+    if (!accept(maxBytes))
+        return false;
+    queue(QIecTypeId::F_SC_NB_1, QIecQueryLog{m_address.file, start, end});
+    QIecAsduValidator validator;
+    validator.parameters = m_parameters;
+    if (!validator.validate(*m_pending, &m_error)) {
+        m_pending.reset();
+        m_state = State::Failed;
+        return false;
+    }
+    return true;
+}
+
+bool QIecFileTransfer::beginSending(qint64 length, quint32 sectionSize)
+{
+    if (!begin())
+        return false;
+    if (m_useDevice || !sectionSize || length < 0 || length > 0xffffff
+        || quint64(length) > 255ull * sectionSize) {
+        fail(QStringLiteral("Invalid sender configuration, length or section count"));
+        return false;
+    }
+    m_serving = true;
+    m_sectionSize = sectionSize;
+    m_length = quint32(length);
     return true;
 }
 
 bool QIecFileTransfer::serve(const QByteArray &data, quint32 sectionSize)
 {
-    if (!begin())
+    if (!beginSending(data.size(), sectionSize))
         return false;
-    if (!sectionSize || data.size() > 0xffffff || quint64(data.size()) > 255ull * sectionSize) {
-        fail(QStringLiteral("Invalid section size or file exceeds 24-bit length or 255 sections"));
+    m_data = data;
+    return true;
+}
+
+bool QIecFileTransfer::serve(QIODevice &source, quint32 length, quint32 sectionSize)
+{
+    if (!beginSending(length, sectionSize))
+        return false;
+    if (!source.isReadable() || source.isTextModeEnabled()) {
+        fail(QStringLiteral("Expected an open binary source"));
         return false;
     }
-    m_serving = true;
-    m_sectionSize = sectionSize;
-    m_data = data;
-    m_length = quint32(data.size());
+    m_device = &source;
+    m_useDevice = true;
+    return true;
+}
+
+void QIecFileTransfer::announce()
+{
+    queue(QIecTypeId::F_FR_NA_1, QIecFileReady{m_address.file, m_length, 0});
+    m_phase = Phase::FileCall;
+}
+
+bool QIecFileTransfer::offer(const QByteArray &data, quint32 sectionSize)
+{
+    if (!serve(data, sectionSize))
+        return false;
+    announce();
+    return true;
+}
+
+bool QIecFileTransfer::offer(QIODevice &source, quint32 length, quint32 sectionSize)
+{
+    if (!serve(source, length, sectionSize))
+        return false;
+    announce();
+    return true;
+}
+
+void QIecFileTransfer::ioFailure(const QString &message)
+{
+    cancel();
+    fail(message);
+}
+
+bool QIecFileTransfer::readSection()
+{
+    // Keep the current section for retransmission, even on a sequential device.
+    m_sectionBuffer.resize(m_sectionLength);
+    qint64 pos = 0;
+    while (pos < m_sectionLength) {
+        if (!m_device || !m_device->isReadable() || m_device->isTextModeEnabled())
+            return false;
+        const auto n = m_device->read(m_sectionBuffer.data() + pos, m_sectionLength - pos);
+        if (n <= 0)
+            return false;
+        pos += n;
+    }
+    return true;
+}
+
+bool QIecFileTransfer::writeSection()
+{
+    if (!m_device || !m_device->isWritable() || m_device->isTextModeEnabled())
+        return false;
+    qsizetype pos = 0;
+    while (pos < m_sectionBuffer.size()) {
+        if (!m_device)
+            return false;
+        const auto n = m_device->write(m_sectionBuffer.constData() + pos, m_sectionBuffer.size() - pos);
+        if (n <= 0)
+            return false;
+        pos += n;
+    }
+    m_sectionBuffer.clear();
     return true;
 }
 
 std::optional<QByteArray> QIecFileTransfer::receivedFile() const
 {
-    if (!m_serving && m_state == State::Completed)
+    if (!m_serving && !m_useDevice && m_state == State::Completed)
         return m_data;
     return std::nullopt;
 }
@@ -112,13 +234,16 @@ bool QIecFileTransfer::handleCall(const QIecFileCall &call)
         m_pending.reset();
         m_state = State::Cancelled;
     } else if (m_phase == Phase::Select && call.qualifier == Call::SelectFile && !call.section) {
-        queue(QIecTypeId::F_FR_NA_1, QIecFileReady{m_address.file, m_length, 0});
-        m_phase = Phase::FileCall;
+        announce();
     } else if (m_phase == Phase::FileCall && call.qualifier == Call::RequestFile && !call.section) {
         m_section = 1;
         offerSection();
     } else if (m_phase == Phase::SectionCall && call.qualifier == Call::RequestSection
                && call.section == m_section) {
+        if (m_useDevice && !m_retries && !readSection()) {
+            ioFailure(QStringLiteral("Cannot read the complete file section"));
+            return true;
+        }
         m_phase = Phase::Sending;
     } else {
         return false;
@@ -134,9 +259,11 @@ std::optional<QIecAsdu> QIecFileTransfer::takeOutgoing()
                 + m_parameters.informationObjectAddressSize + 4; // NOF, NOS, LOS
             const auto count = qMin(quint32(m_parameters.maxAsduSize - overhead),
                                     m_sectionLength - m_position);
-            const auto bytes = m_data.mid(m_offset + m_position, count);
+            const auto bytes = m_useDevice ? m_sectionBuffer.mid(m_position, count)
+                                           : m_data.mid(m_offset + m_position, count);
             m_sectionSum += checksum(bytes);
             m_position += count;
+            m_progress = qMax(m_progress, m_offset + m_position);
             queue(QIecTypeId::F_SG_NA_1, QIecFileSegment{m_address.file, m_section, bytes});
         } else {
             queue(QIecTypeId::F_LS_NA_1, QIecLastSection{m_address.file, m_section, Last::EndOfSection, m_sectionSum});
@@ -211,7 +338,10 @@ bool QIecFileTransfer::handleEnd(const QIecLastSection &end)
         return false;
 
     if (m_position != m_sectionLength || end.checksum != m_sectionSum) {
-        m_data.truncate(m_offset);
+        if (m_useDevice)
+            m_sectionBuffer.clear();
+        else
+            m_data.truncate(m_offset);
         if (++m_retries > maxRetries) {
             queue(QIecTypeId::F_SC_NA_1, QIecFileCall{m_address.file, 0, Call::DeactivateFile});
             fail(QStringLiteral("Section retry limit exceeded"));
@@ -222,6 +352,10 @@ bool QIecFileTransfer::handleEnd(const QIecLastSection &end)
         return true;
     }
 
+    if (m_useDevice && !writeSection()) {
+        ioFailure(QStringLiteral("Cannot write the complete file section"));
+        return true;
+    }
     m_offset += m_sectionLength;
     m_fileSum += m_sectionSum;
     m_retries = 0;
@@ -311,8 +445,9 @@ bool QIecFileTransfer::receive(const QIecAsdu &asdu)
         if (!matches(segment) || segment->section != m_section || segment->data.isEmpty()
             || segment->data.size() > m_sectionLength - m_position)
             return false;
-        m_data.append(segment->data);
+        (m_useDevice ? m_sectionBuffer : m_data).append(segment->data);
         m_position += quint32(segment->data.size());
+        m_progress = qMax(m_progress, m_offset + m_position);
         m_sectionSum += checksum(segment->data);
         return true;
     }

@@ -7,6 +7,7 @@ qiec_module(QtIec60870Core
     ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qieccommandhandler.h
     ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecendpoint.h
     ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecenums.h
+    ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecfilesession.h
     ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecfiletransfer.h
     ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecinformationobject.h
     ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecmasterapplication.h
@@ -21,6 +22,7 @@ qiec_module(QtIec60870Core
     qiecasduformat_p.h
     qiecasduvalidator.cpp
     qieccommandhandler.cpp
+    qiecfilesession.cpp
     qiecfiletransfer.cpp
     qiecmasterapplication.cpp
     qiecprocedure_p.h
