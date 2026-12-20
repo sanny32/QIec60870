@@ -6,6 +6,10 @@
 #include <QtCore/QString>
 #include <optional>
 
+// One complete ASDU without link or APCI framing. Supported type IDs:
+// 1–4, 9–14, 21, 30, 31, 34–36, 45, 46, 58, 59 and 100.
+// SQ requires consecutive addresses in objects. Time tags retain their raw bytes.
+// Both operations return nullopt on failure and clear the optional error on success.
 class QIecAsduCodec
 {
 public:
@@ -13,8 +17,8 @@ public:
 
     virtual std::optional<QByteArray> encode(const QIecAsdu &asdu,
                                              const QIecApplicationParameters &parameters,
-                                             QString *error = nullptr) const = 0;
+                                             QString *error = nullptr) const;
     virtual std::optional<QIecAsdu> decode(QByteArrayView data,
                                           const QIecApplicationParameters &parameters,
-                                          QString *error = nullptr) const = 0;
+                                          QString *error = nullptr) const;
 };

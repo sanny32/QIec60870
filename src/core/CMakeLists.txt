@@ -6,5 +6,6 @@ qiec_module(QtIec60870Core
     ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecinformationobject.h
     ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiecservices.h
     ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiectypes.h
+    qiecasducodec.cpp
     qiecservices.cpp
 )

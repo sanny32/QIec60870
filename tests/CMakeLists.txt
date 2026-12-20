@@ -7,3 +7,7 @@ foreach(module IN ITEMS QtIec101 QtIec104)
 endforeach()
 target_link_libraries(tst_qiec60870 PRIVATE QtIec60870Core)
 add_test(NAME qiec60870 COMMAND tst_qiec60870)
+
+add_executable(tst_asducodec tst_asducodec.cpp)
+target_link_libraries(tst_asducodec PRIVATE QtIec60870Core)
+add_test(NAME asducodec COMMAND tst_asducodec)
