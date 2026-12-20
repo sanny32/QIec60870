@@ -30,6 +30,8 @@ public:
     void receiveBytes(QByteArrayView bytes);
     // FIFO survives STOPDT, but not a disconnect. False means not accepted.
     bool sendPayload(QByteArrayView asdu);
+    // Group events stay in the shared queue until acknowledged.
+    bool sendGroupEvent(const QByteArray &asdu);
     void checkTimeouts();
 
     State state() const { return _state; }
@@ -41,6 +43,8 @@ signals:
     void payloadReceived(const QByteArray &asdu);
     void dataTransferChanged(bool active);
     void queueSpaceAvailable();
+    void windowAvailable();
+    void groupAcknowledged(int count);
     void stopConfirmed();
     void errorOccurred(const QString &message);
 
@@ -52,6 +56,7 @@ private:
     void handle(const Frame &frame);
     void handleControl(Frame::Type type);
     void flush();
+    void transmit(const QByteArray &asdu, bool group);
     void acknowledge();
     void sendControl(Frame::Type type);
     void finishStop();
@@ -65,7 +70,8 @@ private:
     State _state = State::Disconnected;
     QIec104Parser _parser;
     QQueue<QByteArray> _queue;
-    QQueue<qint64> _sent;
+    struct Sent { qint64 time; bool group; };
+    QQueue<Sent> _sent;
     quint16 _send = 0;
     quint16 _receive = 0;
     quint16 _pendingAck = 0;

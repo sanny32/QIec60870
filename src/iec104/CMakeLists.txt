@@ -7,6 +7,10 @@ qiec_module(QtIec104
     qiec104connection.cpp
     qiec104client.cpp
     qiec104server.cpp
+    ${PROJECT_SOURCE_DIR}/include/QtIec104/qiec104redundancygroup.h
+    ${PROJECT_SOURCE_DIR}/include/QtIec104/qiec104redundantclient.h
+    qiec104redundancygroup.cpp
+    qiec104redundantclient.cpp
     qiec104apdu_p.h
     qiec104apdu.cpp
     qiec104apci_p.h

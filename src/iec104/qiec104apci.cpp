@@ -139,6 +139,24 @@ bool QIec104Apci::sendPayload(QByteArrayView asdu)
     return true;
 }
 
+void QIec104Apci::transmit(const QByteArray &asdu, bool group)
+{
+    const Frame frame{Frame::Information, _send, _receive, asdu};
+    _send = nextNumber(_send);
+    _sent.enqueue({now(), group});
+    _pendingAck = 0; // N(R) confirms all received I frames.
+    emit apduReady(frame.encode());
+}
+
+bool QIec104Apci::sendGroupEvent(const QByteArray &asdu)
+{
+    if (_state != State::Active || !_queue.isEmpty() || outstanding() >= _params.k)
+        return false;
+    transmit(asdu, true);
+    schedule();
+    return true;
+}
+
 void QIec104Apci::flush()
 {
     if (_flushing)
@@ -146,11 +164,7 @@ void QIec104Apci::flush()
     QScopedValueRollback<bool> guard(_flushing, true);
     while (_state == State::Active && !_queue.isEmpty() && outstanding() < _params.k) {
         const bool full = queued() == _params.maxQueuedAsdus;
-        const Frame frame{Frame::Information, _send, _receive, _queue.dequeue()};
-        _send = nextNumber(_send);
-        _sent.enqueue(now());
-        _pendingAck = 0; // N(R) confirms all received I frames.
-        emit apduReady(frame.encode());
+        transmit(_queue.dequeue(), false);
         if (full && online() && queued() < _params.maxQueuedAsdus)
             emit queueSpaceAvailable();
     }
@@ -205,8 +219,16 @@ void QIec104Apci::handle(const Frame &frame)
         fail(QStringLiteral("Invalid N(R)"));
         return;
     }
-    while (outstanding() > remaining)
-        _sent.dequeue();
+    const bool advanced = outstanding() > remaining;
+    int groupCount = 0;
+    while (outstanding() > remaining) {
+        if (_sent.dequeue().group)
+            ++groupCount;
+    }
+    if (groupCount)
+        emit groupAcknowledged(groupCount);
+    if (!online())
+        return;
     if (frame.type == Frame::Information) {
         _receive = nextNumber(_receive);
         if (!_pendingAck)
@@ -215,6 +237,8 @@ void QIec104Apci::handle(const Frame &frame)
         emit payloadReceived(frame.payload);
     }
     flush();
+    if (advanced && _state == State::Active && outstanding() < _params.k)
+        emit windowAvailable();
     if (_pendingAck >= _params.w || _state == State::Stopping)
         acknowledge();
     finishStop();
@@ -275,7 +299,7 @@ void QIec104Apci::schedule()
         if (_controlSince)
             deadline = qMin(deadline, *_controlSince + ms(_params.t1));
         if (!_sent.isEmpty())
-            deadline = qMin(deadline, _sent.head() + ms(_params.t1));
+            deadline = qMin(deadline, _sent.head().time + ms(_params.t1));
         if (_pendingAck)
             deadline = qMin(deadline, _ackSince + ms(_params.t2));
     }
@@ -296,7 +320,7 @@ void QIec104Apci::checkTimeouts()
         return;
     const auto expired = [&](qint64 start) { return time - start >= ms(_params.t1); };
     if ((_controlSince && expired(*_controlSince)) || (_testSince && expired(*_testSince))
-        || (!_sent.isEmpty() && expired(_sent.head()))) {
+        || (!_sent.isEmpty() && expired(_sent.head().time))) {
         fail(QStringLiteral("t1: confirmation timed out"));
         return;
     }

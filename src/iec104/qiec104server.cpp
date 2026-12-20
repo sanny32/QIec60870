@@ -22,6 +22,36 @@ QIec104Server::QIec104Server(QObject *parent)
     });
 }
 
+static QHostAddress normalized(const QHostAddress &address)
+{
+    bool ipv4 = false;
+    const auto value = address.toIPv4Address(&ipv4);
+    return ipv4 ? QHostAddress(value) : address;
+}
+
+QIec104RedundancyGroup *QIec104Server::addRedundancyGroup(const QString &name,
+                                                         const QList<QHostAddress> &peers,
+                                                         int capacity)
+{
+    if (isListening() || !_sessions.isEmpty() || name.trimmed().isEmpty() || capacity <= 0
+        || (peers.isEmpty() && _fallback))
+        return nullptr;
+    for (auto *group : findChildren<QIec104RedundancyGroup *>(Qt::FindDirectChildrenOnly)) {
+        if (group->name() == name)
+            return nullptr;
+    }
+    for (const auto &peer : peers) {
+        if (peer.isNull() || _groups.contains(normalized(peer)))
+            return nullptr;
+    }
+    auto *group = new QIec104RedundancyGroup(name, capacity, this);
+    if (peers.isEmpty())
+        _fallback = group;
+    for (const auto &peer : peers)
+        _groups.insert(normalized(peer), group);
+    return group;
+}
+
 void QIec104Server::listen(const QHostAddress &address, quint16 port,
                            const QIec104ConnectionParameters &parameters)
 {
@@ -50,6 +80,12 @@ void QIec104Server::acceptPending()
         auto *socket = _listener->nextPendingConnection();
         if (!socket)
             return;
+        auto *group = _groups.value(normalized(socket->peerAddress()), _fallback);
+        if (!group && !_groups.isEmpty()) {
+            socket->abort();
+            socket->deleteLater();
+            continue;
+        }
         auto *session = new QIec104ServerSession(socket, _parameters, this);
         _sessions.insert(session);
         connect(session, &QIecEndpoint::closed, this, [this, session] {
@@ -57,6 +93,8 @@ void QIec104Server::acceptPending()
             session->deleteLater();
         });
         connect(session, &QObject::destroyed, this, [this, session] { _sessions.remove(session); });
+        if (group)
+            group->attach(session);
         emit sessionOpened(session);
     }
 }

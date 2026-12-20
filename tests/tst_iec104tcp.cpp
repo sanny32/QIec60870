@@ -7,14 +7,11 @@
 #include <QtIec60870Core/qiecmasterapplication.h>
 #include <QtIec60870Core/qiecservices.h>
 #include <QtIec60870Core/qiecslaveapplication.h>
-#include <QtCore/QCoreApplication>
-#include <QtCore/QEventLoop>
+#include "tcp_test_p.h"
 #include <QtNetwork/QTcpServer>
 #include <QtNetwork/QTcpSocket>
 
 namespace {
-#define CHECK(...) do { if (!(__VA_ARGS__)) qFatal("Line %d: %s", __LINE__, #__VA_ARGS__); } while (false)
-#define WAIT(...) CHECK(waitFor([&] { return (__VA_ARGS__); }))
 using Client = QIec104Client;
 using Server = QIec104Server;
 using Session = QIec104ServerSession;
@@ -23,23 +20,6 @@ using Master = QIecMasterApplication;
 using State = QIecTransaction::State;
 using T = QIecTypeId;
 const QString host = QStringLiteral("127.0.0.1");
-
-template<class Condition>
-bool waitFor(Condition done)
-{
-    if (done())
-        return true;
-    QEventLoop loop;
-    QTimer poll;
-    QObject::connect(&poll, &QTimer::timeout, &loop, [&] {
-        if (done())
-            loop.quit();
-    });
-    poll.start(1);
-    QTimer::singleShot(5000, &loop, &QEventLoop::quit);
-    loop.exec();
-    return done();
-}
 
 void applications()
 {
