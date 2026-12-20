@@ -27,9 +27,29 @@ jobs:
           modules: qtserialport
           cache: true
 
+      - name: Check out lib60870-C 2.4.1
+        if: runner.os == 'Linux'
+        uses: actions/checkout@v6
+        with:
+          repository: mz-automation/lib60870
+          ref: 7a388e3e133999e1ca77ba7521d55d074b7cd2bc
+          path: reference
+          persist-credentials: false
+
+      - name: Build reference library
+        if: runner.os == 'Linux'
+        run: |
+          cmake -S reference/lib60870-C -B reference-build -DBUILD_EXAMPLES=OFF \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/lib60870"
+          cmake --build reference-build --parallel
+          cmake --install reference-build
+
       - name: Configure
         shell: bash
-        run: cmake -S . -B build -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+        run: |
+          cmake -S . -B build -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR;$RUNNER_TEMP/lib60870" \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+            -DQIEC60870_TEST_LIB60870=${{ runner.os == 'Linux' && 'ON' || 'OFF' }}
 
       - name: Build
         run: cmake --build build --config Release --parallel
