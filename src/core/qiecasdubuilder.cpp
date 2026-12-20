@@ -11,8 +11,8 @@ std::optional<QList<QIecAsdu>> QIecAsduBuilder::build(QString *error) const
 {
     if (error)
         error->clear();
-    const auto *format = QIecPrivate::formatFor(m_header.typeId);
-    if (!format || !m_parameters.isValid() || m_objects.isEmpty()) {
+    const auto *format = QIecPrivate::formatFor(_header.typeId);
+    if (!format || !_parameters.isValid() || _objects.isEmpty()) {
         if (error)
             *error = QStringLiteral("Invalid ASDU type, parameters or empty object list");
         return std::nullopt;
@@ -26,26 +26,26 @@ std::optional<QList<QIecAsdu>> QIecAsduBuilder::build(QString *error) const
         int count = 0;
         bool sequence = false;
     };
-    const auto n = m_objects.size();
+    const auto n = _objects.size();
     QList<Plan> plans(n + 1);
     plans[n].frames = 0;
-    const int header = 2 + m_parameters.causeOfTransmissionSize + m_parameters.commonAddressSize;
-    const int ioa = m_parameters.informationObjectAddressSize;
+    const int header = 2 + _parameters.causeOfTransmissionSize + _parameters.commonAddressSize;
+    const int ioa = _parameters.informationObjectAddressSize;
     const int element = format->payloadSize + format->timeSize;
     const int limit = format->singleObjectOnly() ? 1 : 127;
     for (qsizetype i = n; i-- > 0;) {
         auto &best = plans[i];
         bool contiguous = true;
         for (int count = 1; count <= limit && i + count <= n; ++count) {
-            const auto &object = m_objects.at(i + count - 1);
-            if (count > 1 && object.address != m_objects.at(i + count - 2).address + 1)
+            const auto &object = _objects.at(i + count - 1);
+            if (count > 1 && object.address != _objects.at(i + count - 2).address + 1)
                 contiguous = false;
             if (format->requiresSequence() && !contiguous)
                 break;
             const bool sq = format->requiresSequence()
                 || (count > 1 && contiguous && format->allowsSequence());
             const int size = header + ioa * (sq ? 1 : count) + element * count;
-            if (size > m_parameters.maxAsduSize)
+            if (size > _parameters.maxAsduSize)
                 break;
             const auto &tail = plans.at(i + count);
             if (tail.frames + 1 < best.frames
@@ -64,11 +64,11 @@ std::optional<QList<QIecAsdu>> QIecAsduBuilder::build(QString *error) const
     const QIecAsduCodec codec;
     for (qsizetype i = 0; i < n;) {
         const auto &plan = plans.at(i);
-        auto frame = m_header;
+        auto frame = _header;
         frame.sequence = plan.sequence;
-        frame.objects = m_objects.mid(i, plan.count);
+        frame.objects = _objects.mid(i, plan.count);
         // Also checks payload types, timestamps, addresses and variable segment length.
-        if (!codec.encode(frame, m_parameters, error))
+        if (!codec.encode(frame, _parameters, error))
             return std::nullopt;
         frames.append(std::move(frame));
         i += plan.count;

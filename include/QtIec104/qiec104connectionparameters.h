@@ -17,6 +17,8 @@ struct QIec104ConnectionParameters
     std::chrono::seconds t3{20};
     quint16 maxQueuedAsdus = 1024; // Waiting to send, excluding the k in flight.
 
+    bool autoStart = true; // Client sends STARTDT act on TCP connection.
+
     constexpr bool isValid() const noexcept
     {
         const auto validTimer = [](std::chrono::seconds t) {

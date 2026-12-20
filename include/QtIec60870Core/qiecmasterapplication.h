@@ -12,7 +12,7 @@ public:
     explicit QIecMasterApplication(QIecEndpoint &endpoint, QIecAsduValidator validator = {},
                                    QObject *parent = nullptr);
 
-    QIecTransactionManager *transactions() { return &m_transactions; }
+    QIecTransactionManager *transactions() { return &_transactions; }
     // Group zero requests the complete station. Groups 1–16 map to QOI 21–36.
     QIecTransaction::Handle interrogate(quint16 station, quint8 group = 0,
                                          quint8 originator = 0, int timeoutMs = 10000);
@@ -45,5 +45,5 @@ signals:
     void monitoringReceived(QIecAsdu data);
 
 private:
-    QIecTransactionManager m_transactions;
+    QIecTransactionManager _transactions;
 };

@@ -7,16 +7,16 @@
 #include <QtCore/QTimer>
 
 QIecCommandHandler::QIecCommandHandler(QIecApplicationParameters parameters, QObject *parent)
-    : QObject(parent), m_parameters(parameters)
+    : QObject(parent), _parameters(parameters)
 {
 }
 
 bool QIecCommandHandler::configure(quint32 address, QIecTypeId type, Mode mode)
 {
     if (mode == Mode::Disabled) {
-        m_policy.remove(address);
-        if (m_operations.contains(address)) {
-            const auto op = m_operations.take(address);
+        _policy.remove(address);
+        if (_operations.contains(address)) {
+            const auto op = _operations.take(address);
             if (!op.selected) {
                 if (!op.confirmed)
                     emit replyReady(QIecServices::activationConfirmation(op.request, true));
@@ -25,13 +25,13 @@ bool QIecCommandHandler::configure(quint32 address, QIecTypeId type, Mode mode)
         }
         return true;
     }
-    if (!QIecPrivate::isCommand(type) || !m_parameters.isValid()
-        || address >= (1u << (8 * m_parameters.informationObjectAddressSize))
-        || m_operations.contains(address)
+    if (!QIecPrivate::isCommand(type) || !_parameters.isValid()
+        || address >= (1u << (8 * _parameters.informationObjectAddressSize))
+        || _operations.contains(address)
         || (mode == Mode::SelectBeforeOperate && (type == QIecTypeId::C_BO_NA_1
                                                   || type == QIecTypeId::C_BO_TA_1)))
         return false;
-    m_policy.insert(address, {type, mode});
+    _policy.insert(address, {type, mode});
     return true;
 }
 
@@ -39,17 +39,17 @@ bool QIecCommandHandler::setTimeouts(int selectionMs, int executionMs)
 {
     if (selectionMs <= 0 || executionMs <= 0)
         return false;
-    m_selectionMs = selectionMs;
-    m_executionMs = executionMs;
+    _selectionMs = selectionMs;
+    _executionMs = executionMs;
     return true;
 }
 
 void QIecCommandHandler::expire(quint32 address, quint64 id)
 {
-    const auto it = m_operations.constFind(address);
-    if (it == m_operations.cend() || it->id != id || !it->deadline.hasExpired())
+    const auto it = _operations.constFind(address);
+    if (it == _operations.cend() || it->id != id || !it->deadline.hasExpired())
         return;
-    const auto op = m_operations.take(address);
+    const auto op = _operations.take(address);
     if (op.selected) {
         emit selectionExpired(address);
     } else {
@@ -62,8 +62,8 @@ void QIecCommandHandler::expire(quint32 address, quint64 id)
 
 void QIecCommandHandler::reset()
 {
-    const auto operations = m_operations;
-    m_operations.clear();
+    const auto operations = _operations;
+    _operations.clear();
     for (const auto &op : operations) {
         if (!op.selected)
             emit commandAborted(op.id);
@@ -73,29 +73,29 @@ void QIecCommandHandler::reset()
 void QIecCommandHandler::receive(const QIecAsdu &a)
 {
     const auto address = a.objects.first().address;
-    if (m_operations.contains(address))
-        expire(address, m_operations.value(address).id);
-    const auto policy = m_policy.constFind(address);
-    if (policy == m_policy.cend()) {
+    if (_operations.contains(address))
+        expire(address, _operations.value(address).id);
+    const auto policy = _policy.constFind(address);
+    if (policy == _policy.cend()) {
         emit replyReady(QIecServices::unknownInformationObjectAddress(a));
         return;
     }
     const bool cancel = a.cause.code == QIecCause::Deactivation;
     const bool select = QIecPrivate::isSelect(a);
     const bool sbo = policy->mode == Mode::SelectBeforeOperate;
-    const auto current = m_operations.constFind(address);
-    const bool busy = current != m_operations.cend();
+    const auto current = _operations.constFind(address);
+    const bool busy = current != _operations.cend();
     bool matches = false;
     if (busy && current->selected) {
         auto candidate = a;
         QIecPrivate::setSelect(candidate, true);
         // Select and execute may carry different, independently checked timestamps.
         candidate.objects.first().timestamp = current->request.objects.first().timestamp;
-        matches = QIecPrivate::echoes(current->request, candidate, m_parameters);
+        matches = QIecPrivate::echoes(current->request, candidate, _parameters);
     }
     if (cancel) {
         if (matches)
-            m_operations.remove(address);
+            _operations.remove(address);
         emit replyReady(QIecServices::deactivationConfirmation(a, !matches));
         return;
     }
@@ -105,9 +105,9 @@ void QIecCommandHandler::receive(const QIecAsdu &a)
         return;
     }
 
-    const auto id = ++m_nextId;
-    const int timeout = select ? m_selectionMs : m_executionMs;
-    m_operations.insert(address, {id, a, QDeadlineTimer(timeout, Qt::PreciseTimer), select});
+    const auto id = ++_nextId;
+    const int timeout = select ? _selectionMs : _executionMs;
+    _operations.insert(address, {id, a, QDeadlineTimer(timeout, Qt::PreciseTimer), select});
     QTimer::singleShot(timeout, Qt::PreciseTimer, this, [this, address, id] { expire(address, id); });
     if (select)
         emit replyReady(QIecServices::activationConfirmation(a));
@@ -119,7 +119,7 @@ void QIecCommandHandler::receive(const QIecAsdu &a)
 
 bool QIecCommandHandler::confirm(quint64 id, bool accepted)
 {
-    for (auto it = m_operations.begin(); it != m_operations.end(); ++it) {
+    for (auto it = _operations.begin(); it != _operations.end(); ++it) {
         if (it->id != id || it->selected || it->confirmed)
             continue;
         if (it->deadline.hasExpired()) {
@@ -130,7 +130,7 @@ bool QIecCommandHandler::confirm(quint64 id, bool accepted)
         if (accepted)
             it->confirmed = true;
         else
-            m_operations.erase(it);
+            _operations.erase(it);
         emit replyReady(reply);
         return true;
     }
@@ -139,7 +139,7 @@ bool QIecCommandHandler::confirm(quint64 id, bool accepted)
 
 bool QIecCommandHandler::complete(quint64 id)
 {
-    for (auto it = m_operations.begin(); it != m_operations.end(); ++it) {
+    for (auto it = _operations.begin(); it != _operations.end(); ++it) {
         if (it->id != id || !it->confirmed)
             continue;
         if (it->deadline.hasExpired()) {
@@ -147,7 +147,7 @@ bool QIecCommandHandler::complete(quint64 id)
             return false;
         }
         const auto reply = QIecServices::activationTermination(it->request);
-        m_operations.erase(it);
+        _operations.erase(it);
         emit replyReady(reply);
         return true;
     }

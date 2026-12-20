@@ -24,8 +24,8 @@ public:
                                    bool executeAfterSelect = false);
     // Local cancellation never sends or retries a control command.
     bool cancel(quint64 id);
-    qsizetype pendingCount() const { return m_pending.size(); }
-    QString errorString() const { return m_error; }
+    qsizetype pendingCount() const { return _pending.size(); }
+    QString errorString() const { return _error; }
 
 signals:
     void confirmed(QIecTransaction::Handle transaction, QIecAsdu response);
@@ -43,10 +43,10 @@ private:
     void schedule();
     void closed();
 
-    QPointer<QIecEndpoint> m_endpoint;
-    QIecAsduValidator m_validator;
-    QHash<quint64, Pending> m_pending;
-    quint64 m_nextId = 0;
-    QTimer m_timer;
-    QString m_error;
+    QPointer<QIecEndpoint> _endpoint;
+    QIecAsduValidator _validator;
+    QHash<quint64, Pending> _pending;
+    quint64 _nextId = 0;
+    QTimer _timer;
+    QString _error;
 };

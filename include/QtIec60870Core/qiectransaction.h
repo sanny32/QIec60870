@@ -18,31 +18,31 @@ public:
         Completed, Rejected, TimedOut, Cancelled, Disconnected
     };
 
-    quint64 id() const { return m_id; }
-    State state() const { return m_state; }
-    const QIecAsdu &request() const { return m_request; }
-    const std::optional<QIecAsdu> &lastResponse() const { return m_response; }
-    qsizetype objectCount() const { return m_count; }
+    quint64 id() const { return _id; }
+    State state() const { return _state; }
+    const QIecAsdu &request() const { return _request; }
+    const std::optional<QIecAsdu> &lastResponse() const { return _response; }
+    qsizetype objectCount() const { return _count; }
     // Half the measured application round trip after subtracting peer processing time.
-    std::optional<qint64> estimatedDelayMs() const { return m_delayMs; }
+    std::optional<qint64> estimatedDelayMs() const { return _delayMs; }
     bool isFinished() const
     {
-        return m_state != State::AwaitingConfirmation && m_state != State::Selected
-            && m_state != State::AwaitingData
-            && m_state != State::AwaitingTermination;
+        return _state != State::AwaitingConfirmation && _state != State::Selected
+            && _state != State::AwaitingData
+            && _state != State::AwaitingTermination;
     }
 
 private:
     friend class QIecTransactionManager;
-    quint64 m_id = 0;
-    State m_state = State::AwaitingConfirmation;
-    QIecAsdu m_request;
-    QIecAsdu m_current;
-    std::optional<QIecAsdu> m_response;
-    qsizetype m_count = 0;
-    QDeadlineTimer m_deadline;
-    QElapsedTimer m_elapsed;
-    std::optional<qint64> m_delayMs;
-    bool m_autoExecute = false;
+    quint64 _id = 0;
+    State _state = State::AwaitingConfirmation;
+    QIecAsdu _request;
+    QIecAsdu _current;
+    std::optional<QIecAsdu> _response;
+    qsizetype _count = 0;
+    QDeadlineTimer _deadline;
+    QElapsedTimer _elapsed;
+    std::optional<qint64> _delayMs;
+    bool _autoExecute = false;
 };
 Q_DECLARE_METATYPE(QIecTransaction::Handle)

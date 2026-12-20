@@ -32,15 +32,16 @@ public:
     bool sendPayload(QByteArrayView asdu);
     void checkTimeouts();
 
-    State state() const { return m_state; }
-    qsizetype queued() const { return m_queue.size(); }
-    qsizetype outstanding() const { return m_sent.size(); }
+    State state() const { return _state; }
+    qsizetype queued() const { return _queue.size(); }
+    qsizetype outstanding() const { return _sent.size(); }
 
 signals:
     void apduReady(const QByteArray &apdu);
     void payloadReceived(const QByteArray &asdu);
     void dataTransferChanged(bool active);
     void queueSpaceAvailable();
+    void stopConfirmed();
     void errorOccurred(const QString &message);
 
 private:
@@ -57,20 +58,20 @@ private:
     void schedule();
     qint64 now() const;
 
-    Role m_role;
-    QIec104ConnectionParameters m_params;
-    Clock m_clock;
-    QTimer m_timer;
-    State m_state = State::Disconnected;
-    QIec104Parser m_parser;
-    QQueue<QByteArray> m_queue;
-    QQueue<qint64> m_sent;
-    quint16 m_send = 0;
-    quint16 m_receive = 0;
-    quint16 m_pendingAck = 0;
-    bool m_flushing = false;
-    qint64 m_idleSince = 0;
-    qint64 m_ackSince = 0;
-    std::optional<qint64> m_controlSince;
-    std::optional<qint64> m_testSince;
+    Role _role;
+    QIec104ConnectionParameters _params;
+    Clock _clock;
+    QTimer _timer;
+    State _state = State::Disconnected;
+    QIec104Parser _parser;
+    QQueue<QByteArray> _queue;
+    QQueue<qint64> _sent;
+    quint16 _send = 0;
+    quint16 _receive = 0;
+    quint16 _pendingAck = 0;
+    bool _flushing = false;
+    qint64 _idleSince = 0;
+    qint64 _ackSince = 0;
+    std::optional<qint64> _controlSince;
+    std::optional<qint64> _testSince;
 };

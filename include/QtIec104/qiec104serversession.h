@@ -3,16 +3,15 @@
 
 #pragma once
 
-#include <QtNetwork/QHostAddress>
-#include <QtIec60870Core/qiecendpoint.h>
+#include "qiec104connection.h"
 
-class QIec104ServerSession : public QIecEndpoint
+// Created and owned by QIec104Server. Use QPointer when retaining a session.
+class QIec104ServerSession : public QIec104Connection
 {
     Q_OBJECT
 
-public:
-    using QIecEndpoint::QIecEndpoint;
-
-    virtual QHostAddress peerAddress() const = 0;
-    virtual quint16 peerPort() const = 0;
+private:
+    friend class QIec104Server;
+    QIec104ServerSession(QTcpSocket *socket, const QIec104ConnectionParameters &parameters,
+                         QObject *parent);
 };

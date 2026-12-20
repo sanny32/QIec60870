@@ -42,17 +42,17 @@ public:
     bool setDestination(QIODevice &device);
     bool serve(QIODevice &source, quint32 length, quint32 sectionSize = 65536);
     bool offer(QIODevice &source, quint32 length, quint32 sectionSize = 65536);
-    quint32 totalBytes() const { return m_length; }
-    quint32 transferredBytes() const { return m_progress; }
+    quint32 totalBytes() const { return _length; }
+    quint32 transferredBytes() const { return _progress; }
 
     // False means the ASDU was not consumed. A consumed negative reply may fail the session.
     bool receive(const QIecAsdu &asdu);
     std::optional<QIecAsdu> takeOutgoing();
     void cancel();
 
-    Address address() const { return m_address; }
-    State state() const { return m_state; }
-    QString errorString() const { return m_error; }
+    Address address() const { return _address; }
+    State state() const { return _state; }
+    QString errorString() const { return _error; }
     // Only the requester can obtain the file, after the final checksum passes.
     std::optional<QByteArray> receivedFile() const;
 
@@ -73,26 +73,26 @@ private:
     bool handleAck(const QIecFileAck &ack);
     bool handleEnd(const QIecLastSection &end);
 
-    Address m_address;
-    QIecApplicationParameters m_parameters;
-    State m_state = State::Idle;
-    Phase m_phase = Phase::Select;
-    bool m_serving = false;
-    QString m_error;
-    std::optional<QIecAsdu> m_pending;
-    QByteArray m_data;
-    QPointer<QIODevice> m_device;
-    bool m_useDevice = false;
-    QByteArray m_sectionBuffer;
-    quint32 m_progress = 0;
-    quint32 m_limit = 0;
-    quint32 m_length = 0;
-    quint32 m_sectionSize = 0;
-    quint32 m_sectionLength = 0;
-    quint32 m_offset = 0; // Start of the current section.
-    quint32 m_position = 0; // Bytes transferred within the current section.
-    quint8 m_section = 0;
-    quint8 m_sectionSum = 0;
-    quint8 m_fileSum = 0;
-    int m_retries = 0;
+    Address _address;
+    QIecApplicationParameters _parameters;
+    State _state = State::Idle;
+    Phase _phase = Phase::Select;
+    bool _serving = false;
+    QString _error;
+    std::optional<QIecAsdu> _pending;
+    QByteArray _data;
+    QPointer<QIODevice> _device;
+    bool _useDevice = false;
+    QByteArray _sectionBuffer;
+    quint32 _progress = 0;
+    quint32 _limit = 0;
+    quint32 _length = 0;
+    quint32 _sectionSize = 0;
+    quint32 _sectionLength = 0;
+    quint32 _offset = 0; // Start of the current section.
+    quint32 _position = 0; // Bytes transferred within the current section.
+    quint8 _section = 0;
+    quint8 _sectionSum = 0;
+    quint8 _fileSum = 0;
+    int _retries = 0;
 };

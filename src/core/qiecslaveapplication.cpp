@@ -15,51 +15,51 @@ using C = QIecCause;
 
 QIecSlaveApplication::QIecSlaveApplication(QIecEndpoint &endpoint, quint16 station,
                                              QIecAsduValidator validator, QObject *parent)
-    : QObject(parent), m_endpoint(&endpoint), m_station(station), m_validator(validator),
-      m_commands(validator.parameters, this), m_periodic(this)
+    : QObject(parent), _endpoint(&endpoint), _station(station), _validator(validator),
+      _commands(validator.parameters, this), _periodic(this)
 {
-    connect(&m_periodic, &QTimer::timeout, this, [this] {
-        const auto provider = m_provider;
+    connect(&_periodic, &QTimer::timeout, this, [this] {
+        const auto provider = _provider;
         if (!provider)
             return;
         const auto batches = (*provider)();
-        if (provider == m_provider && !batches.isEmpty() && !publish(batches, m_periodicCause))
+        if (provider == _provider && !batches.isEmpty() && !publish(batches, _periodicCause))
             emit periodicFailed();
     });
     connect(&endpoint, &QIecEndpoint::asduReceived, this, &QIecSlaveApplication::receive);
+    connect(&endpoint, &QIecEndpoint::opened, this, [this, &endpoint] { _endpoint = &endpoint; });
     connect(&endpoint, &QIecEndpoint::closed, this, &QIecSlaveApplication::closed);
     connect(&endpoint, &QObject::destroyed, this, &QIecSlaveApplication::closed);
-    connect(&m_commands, &QIecCommandHandler::replyReady, this, &QIecSlaveApplication::send);
+    connect(&_commands, &QIecCommandHandler::replyReady, this, &QIecSlaveApplication::send);
 }
 
 void QIecSlaveApplication::closed()
 {
-    m_endpoint.clear();
+    _endpoint.clear();
     stopPeriodic();
-    const auto ids = m_services.keys();
-    m_services.clear();
+    const auto ids = _services.keys();
+    _services.clear();
     for (auto id : ids)
         emit serviceCancelled(id);
-    m_commands.reset();
-    if (m_active) {
-        const auto id = m_active;
-        m_active = 0;
+    _commands.reset();
+    if (_active) {
+        const auto id = _active;
+        _active = 0;
         emit interrogationCancelled(id);
     }
 }
 
-void QIecSlaveApplication::send(const QIecAsdu &a)
+bool QIecSlaveApplication::send(const QIecAsdu &a)
 {
-    if (m_endpoint)
-        m_endpoint->sendAsdu(a);
+    return _endpoint && _endpoint->trySendAsdu(a);
 }
 
 void QIecSlaveApplication::receive(QIecAsdu a)
 {
-    const auto &p = m_validator.parameters;
+    const auto &p = _validator.parameters;
     const auto global = p.commonAddressSize == 1 ? 255 : 65535;
-    if (!m_endpoint || !m_station || m_station >= global
-        || (a.commonAddress != m_station && a.commonAddress != global))
+    if (!_endpoint || !_station || _station >= global
+        || (a.commonAddress != _station && a.commonAddress != global))
         return;
     const bool system = a.typeId >= T::C_IC_NA_1 && a.typeId <= T::C_TS_TA_1;
     const bool parameter = a.typeId >= T::P_ME_NA_1 && a.typeId <= T::P_AC_NA_1;
@@ -74,8 +74,8 @@ void QIecSlaveApplication::receive(QIecAsdu a)
         emit unhandledAsdu(a);
         return;
     }
-    if (!QIecPrivate::validControl(a, m_validator)) {
-        if (a.commonAddress == m_station && QIecAsduCodec{}.encode(a, p)) {
+    if (!QIecPrivate::validControl(a, _validator)) {
+        if (a.commonAddress == _station && QIecAsduCodec{}.encode(a, p)) {
             if (a.cause.code == C::Activation)
                 send(activationConfirmation(a, true));
             else if (a.cause.code == C::Deactivation)
@@ -86,10 +86,10 @@ void QIecSlaveApplication::receive(QIecAsdu a)
         return;
     }
     if (QIecPrivate::isCommand(a.typeId)) {
-        m_commands.receive(a);
+        _commands.receive(a);
         return;
     }
-    a.commonAddress = m_station;
+    a.commonAddress = _station;
     if (a.typeId == T::C_IC_NA_1 || QIecPrivate::readsCounters(a))
         receiveInterrogation(a);
     else
@@ -98,12 +98,12 @@ void QIecSlaveApplication::receive(QIecAsdu a)
 
 void QIecSlaveApplication::receiveInterrogation(const QIecAsdu &a)
 {
-    const auto &p = m_validator.parameters;
+    const auto &p = _validator.parameters;
     if (a.cause.code == QIecCause::Deactivation) {
-        const auto id = m_active;
-        const bool matches = id && QIecPrivate::echoes(m_interrogation, a, p);
+        const auto id = _active;
+        const bool matches = id && QIecPrivate::echoes(_interrogation, a, p);
         if (matches)
-            m_active = 0;
+            _active = 0;
         send(deactivationConfirmation(a, !matches));
         if (matches)
             emit interrogationCancelled(id);
@@ -112,14 +112,14 @@ void QIecSlaveApplication::receiveInterrogation(const QIecAsdu &a)
     const bool counters = a.typeId == T::C_CI_NA_1;
     const auto signal = counters ? &QIecSlaveApplication::counterInterrogationRequested
                                  : &QIecSlaveApplication::interrogationRequested;
-    if (m_sending || m_active || !isSignalConnected(QMetaMethod::fromSignal(signal))) {
+    if (_sending || _active || !isSignalConnected(QMetaMethod::fromSignal(signal))) {
         send(activationConfirmation(a, true));
         return;
     }
-    const auto id = ++m_nextId;
-    m_active = id;
-    m_interrogation = a;
-    QTimer::singleShot(m_timeoutMs, Qt::PreciseTimer, this, [this, id] {
+    const auto id = ++_nextId;
+    _active = id;
+    _interrogation = a;
+    QTimer::singleShot(_timeoutMs, Qt::PreciseTimer, this, [this, id] {
         if (rejectInterrogation(id))
             emit interrogationCancelled(id);
     });
@@ -135,18 +135,17 @@ void QIecSlaveApplication::receiveInterrogation(const QIecAsdu &a)
 
 bool QIecSlaveApplication::rejectInterrogation(quint64 id)
 {
-    if (!id || id != m_active || m_sending)
+    if (!id || id != _active || _sending)
         return false;
-    m_active = 0;
-    send(activationConfirmation(m_interrogation, true));
-    return true;
+    _active = 0;
+    return send(activationConfirmation(_interrogation, true));
 }
 
 bool QIecSlaveApplication::respondToInterrogation(quint64 id, const QList<QIecAsdu> &batches)
 {
-    if (!id || id != m_active || m_sending)
+    if (!id || id != _active || _sending)
         return false;
-    const auto request = m_interrogation;
+    const auto request = _interrogation;
     auto cause = request.cause;
     const auto &payload = request.objects.first().payload;
     if (request.typeId == T::C_CI_NA_1) {
@@ -160,30 +159,29 @@ bool QIecSlaveApplication::respondToInterrogation(quint64 id, const QList<QIecAs
         rejectInterrogation(id);
         return false;
     }
-    m_sending = true;
-    send(activationConfirmation(request));
+    _sending = true;
+    bool accepted = send(activationConfirmation(request));
     for (const auto &frame : *frames) {
-        if (m_active != id)
+        if (!accepted || _active != id)
             break;
-        send(frame);
+        accepted = send(frame);
     }
-    m_sending = false;
-    if (m_active != id)
+    _sending = false;
+    if (_active != id)
         return false;
-    m_active = 0;
-    send(activationTermination(request));
-    return true;
+    _active = 0;
+    return accepted && send(activationTermination(request));
 }
 
 std::optional<QList<QIecAsdu>> QIecSlaveApplication::buildFrames(
     const QList<QIecAsdu> &batches, QIecCauseOfTransmission cause) const
 {
-    auto monitor = m_validator;
+    auto monitor = _validator;
     monitor.direction = QIecAsduValidator::Direction::Monitor;
     QList<QIecAsdu> frames;
     for (const auto &batch : batches) {
         QIecAsduBuilder builder(monitor.parameters);
-        builder.setCommonAddress(m_station);
+        builder.setCommonAddress(_station);
         builder.setTypeId(batch.type());
         builder.setCause(cause);
         for (const auto &object : batch.objects)
@@ -202,7 +200,7 @@ std::optional<QList<QIecAsdu>> QIecSlaveApplication::buildFrames(
 
 bool QIecSlaveApplication::validMonitor(const QIecAsdu &a) const
 {
-    auto validator = m_validator;
+    auto validator = _validator;
     validator.direction = QIecAsduValidator::Direction::Monitor;
     return validator.validate(a);
 }
@@ -217,8 +215,8 @@ void QIecSlaveApplication::receiveService(QIecAsdu a)
         auto &delay = std::get<QIecDelayAcquisitionCommand>(a.objects.first().payload);
         if (a.cause.code == C::Spontaneous) {
             if (!a.cause.test) {
-                m_delayMs = delay.milliseconds;
-                emit delayLoaded(m_delayMs);
+                _delayMs = delay.milliseconds;
+                emit delayLoaded(_delayMs);
             }
         } else {
             // Immediate reply, no simulated transport or application processing delay.
@@ -244,7 +242,7 @@ void QIecSlaveApplication::receiveService(QIecAsdu a)
         reject();
         return;
     }
-    for (const auto &pending : std::as_const(m_services)) {
+    for (const auto &pending : std::as_const(_services)) {
         if (pending.typeId == a.typeId && pending.objects.first().address == a.objects.first().address
             && (!read || pending.cause.originatorAddress == a.cause.originatorAddress)) {
             reject();
@@ -253,23 +251,23 @@ void QIecSlaveApplication::receiveService(QIecAsdu a)
     }
 
     const auto original = a;
-    if (a.typeId == T::C_CS_NA_1 && m_delayMs) {
+    if (a.typeId == T::C_CS_NA_1 && _delayMs) {
         auto &time = std::get<QIecCP56Time2a>(a.objects.first().timestamp);
-        const auto zone = m_validator.referenceTime.isValid() ? m_validator.referenceTime.timeZone()
+        const auto zone = _validator.referenceTime.isValid() ? _validator.referenceTime.timeZone()
                                                               : QTimeZone::utc();
-        const auto corrected = QIecCP56Time2a::fromDateTime(time.toDateTime(zone).addMSecs(m_delayMs));
+        const auto corrected = QIecCP56Time2a::fromDateTime(time.toDateTime(zone).addMSecs(_delayMs));
         if (!corrected) {
             reject();
             return;
         }
         time = *corrected;
     }
-    const auto id = ++m_nextId;
-    const QDeadlineTimer deadline(m_serviceTimeoutMs, Qt::PreciseTimer);
-    m_services.insert(id, original);
+    const auto id = ++_nextId;
+    const QDeadlineTimer deadline(_serviceTimeoutMs, Qt::PreciseTimer);
+    _services.insert(id, original);
     emit serviceRequested(id, a);
     // Synchronous handlers have already removed the request.
-    if (m_services.contains(id)) {
+    if (_services.contains(id)) {
         QTimer::singleShot(int(deadline.remainingTime()), Qt::PreciseTimer, this, [this, id] {
             if (rejectService(id))
                 emit serviceCancelled(id);
@@ -281,22 +279,21 @@ bool QIecSlaveApplication::respondToRead(quint64 id, QIecTypeId type,
                                           const QIecInformationObject::Payload &value,
                                           const QIecInformationObject::Timestamp &timestamp)
 {
-    const auto it = m_services.constFind(id);
-    if (it == m_services.cend() || it->typeId != T::C_RD_NA_1 || type > T::M_EP_TF_1)
+    const auto it = _services.constFind(id);
+    if (it == _services.cend() || it->typeId != T::C_RD_NA_1 || type > T::M_EP_TF_1)
         return false;
-    QIecAsdu reply{type, it->cause, m_station, false, {{it->objects.first().address, value, timestamp}}};
+    QIecAsdu reply{type, it->cause, _station, false, {{it->objects.first().address, value, timestamp}}};
     if (!validMonitor(reply))
         return false;
-    m_services.remove(id);
-    send(reply);
-    return true;
+    _services.remove(id);
+    return send(reply);
 }
 
 bool QIecSlaveApplication::confirmService(quint64 id, bool accepted,
                                           std::optional<QIecInformationObject::Payload> actual)
 {
-    const auto it = m_services.constFind(id);
-    if (it == m_services.cend() || it->typeId == T::C_RD_NA_1)
+    const auto it = _services.constFind(id);
+    if (it == _services.cend() || it->typeId == T::C_RD_NA_1)
         return false;
     auto reply = it->cause.code == C::Deactivation ? deactivationConfirmation(*it, !accepted)
                                                    : activationConfirmation(*it, !accepted);
@@ -309,36 +306,33 @@ bool QIecSlaveApplication::confirmService(quint64 id, bool accepted,
     }
     if (!validMonitor(reply))
         return false;
-    m_services.remove(id);
-    send(reply);
-    return true;
+    _services.remove(id);
+    return send(reply);
 }
 
 bool QIecSlaveApplication::rejectService(quint64 id)
 {
-    const auto it = m_services.constFind(id);
-    if (it == m_services.cend())
+    const auto it = _services.constFind(id);
+    if (it == _services.cend())
         return false;
     if (it->typeId != T::C_RD_NA_1)
         return confirmService(id, false);
     const auto reply = unknownInformationObjectAddress(*it);
-    m_services.remove(id);
-    send(reply);
-    return true;
+    _services.remove(id);
+    return send(reply);
 }
 
 bool QIecSlaveApplication::endOfInitialization(QIecEndOfInitialization info)
 {
-    const auto a = QIecServices::endOfInitialization(m_station, info);
-    if (!m_endpoint || !validMonitor(a))
+    const auto a = QIecServices::endOfInitialization(_station, info);
+    if (!_endpoint || !validMonitor(a))
         return false;
-    send(a);
-    return true;
+    return send(a);
 }
 
 bool QIecSlaveApplication::publish(const QList<QIecAsdu> &batches, QIecCause cause)
 {
-    if (!m_endpoint || batches.isEmpty()
+    if (!_endpoint || batches.isEmpty()
         || (cause != C::Spontaneous && cause != C::Periodic && cause != C::BackgroundScan
             && cause != C::ReturnRemote && cause != C::ReturnLocal))
         return false;
@@ -350,25 +344,24 @@ bool QIecSlaveApplication::publish(const QList<QIecAsdu> &batches, QIecCause cau
     if (!frames)
         return false;
     for (const auto &frame : *frames) {
-        if (!m_endpoint)
+        if (!send(frame))
             return false;
-        send(frame);
     }
     return true;
 }
 
 bool QIecSlaveApplication::startPeriodic(int intervalMs, DataProvider provider, QIecCause cause)
 {
-    if (!m_endpoint || !provider || intervalMs <= 0 || (cause != C::Periodic && cause != C::BackgroundScan))
+    if (!_endpoint || !provider || intervalMs <= 0 || (cause != C::Periodic && cause != C::BackgroundScan))
         return false;
-    m_provider = QSharedPointer<DataProvider>::create(std::move(provider));
-    m_periodicCause = cause;
-    m_periodic.start(intervalMs);
+    _provider = QSharedPointer<DataProvider>::create(std::move(provider));
+    _periodicCause = cause;
+    _periodic.start(intervalMs);
     return true;
 }
 
 void QIecSlaveApplication::stopPeriodic()
 {
-    m_periodic.stop();
-    m_provider.clear();
+    _periodic.stop();
+    _provider.clear();
 }

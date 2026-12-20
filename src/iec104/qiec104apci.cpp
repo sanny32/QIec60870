@@ -18,51 +18,51 @@ quint16 nextNumber(quint16 n)
 }
 
 QIec104Apci::QIec104Apci(Role role, QIec104ConnectionParameters parameters, QObject *parent, Clock clock)
-    : QObject(parent), m_role(role), m_params(parameters), m_clock(std::move(clock)), m_timer(this)
+    : QObject(parent), _role(role), _params(parameters), _clock(std::move(clock)), _timer(this)
 {
-    m_timer.setSingleShot(true);
-    m_timer.setTimerType(Qt::PreciseTimer);
-    connect(&m_timer, &QTimer::timeout, this, &QIec104Apci::checkTimeouts);
+    _timer.setSingleShot(true);
+    _timer.setTimerType(Qt::PreciseTimer);
+    connect(&_timer, &QTimer::timeout, this, &QIec104Apci::checkTimeouts);
 }
 
 qint64 QIec104Apci::now() const
 {
-    if (m_clock)
-        return m_clock();
+    if (_clock)
+        return _clock();
     return std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
 bool QIec104Apci::online() const
 {
-    return m_state != State::Disconnected && m_state != State::Connecting && m_state != State::Failed;
+    return _state != State::Disconnected && _state != State::Connecting && _state != State::Failed;
 }
 
 void QIec104Apci::clear()
 {
-    m_timer.stop();
-    m_parser.reset();
-    m_queue.clear();
-    m_sent.clear();
-    m_send = m_receive = m_pendingAck = 0;
-    m_controlSince.reset();
-    m_testSince.reset();
+    _timer.stop();
+    _parser.reset();
+    _queue.clear();
+    _sent.clear();
+    _send = _receive = _pendingAck = 0;
+    _controlSince.reset();
+    _testSince.reset();
 }
 
 void QIec104Apci::disconnected()
 {
-    const bool active = m_state == State::Active;
+    const bool active = _state == State::Active;
     clear();
-    m_state = State::Disconnected;
+    _state = State::Disconnected;
     if (active)
         emit dataTransferChanged(false);
 }
 
 void QIec104Apci::fail(const QString &reason)
 {
-    const bool active = m_state == State::Active;
+    const bool active = _state == State::Active;
     clear();
-    m_state = State::Failed;
+    _state = State::Failed;
     if (active)
         emit dataTransferChanged(false);
     emit errorOccurred(reason);
@@ -70,20 +70,20 @@ void QIec104Apci::fail(const QString &reason)
 
 bool QIec104Apci::beginConnect()
 {
-    if (m_role != Role::Client || m_state != State::Disconnected || !m_params.isValid())
+    if (_role != Role::Client || _state != State::Disconnected || !_params.isValid())
         return false;
-    m_state = State::Connecting;
-    m_idleSince = now();
+    _state = State::Connecting;
+    _idleSince = now();
     schedule();
     return true;
 }
 
 bool QIec104Apci::connected()
 {
-    if (!m_params.isValid() || (m_state != State::Disconnected && m_state != State::Connecting))
+    if (!_params.isValid() || (_state != State::Disconnected && _state != State::Connecting))
         return false;
-    m_state = State::Stopped;
-    m_idleSince = now();
+    _state = State::Stopped;
+    _idleSince = now();
     schedule();
     return true;
 }
@@ -95,10 +95,10 @@ void QIec104Apci::sendControl(Frame::Type type)
 
 bool QIec104Apci::startTransfer()
 {
-    if (m_role != Role::Client || m_state != State::Stopped)
+    if (_role != Role::Client || _state != State::Stopped)
         return false;
-    m_state = State::Starting;
-    m_controlSince = now();
+    _state = State::Starting;
+    _controlSince = now();
     sendControl(Frame::StartAct);
     schedule();
     return true;
@@ -106,13 +106,13 @@ bool QIec104Apci::startTransfer()
 
 bool QIec104Apci::stopTransfer()
 {
-    if (m_role != Role::Client || m_state != State::Active)
+    if (_role != Role::Client || _state != State::Active)
         return false;
-    m_state = State::Stopping;
-    m_controlSince = now();
+    _state = State::Stopping;
+    _controlSince = now();
     emit dataTransferChanged(false);
     acknowledge();
-    if (m_state == State::Stopping)
+    if (_state == State::Stopping)
         sendControl(Frame::StopAct);
     schedule();
     return true;
@@ -120,9 +120,9 @@ bool QIec104Apci::stopTransfer()
 
 bool QIec104Apci::testConnection()
 {
-    if (!online() || m_testSince)
+    if (!online() || _testSince)
         return false;
-    m_testSince = now();
+    _testSince = now();
     sendControl(Frame::TestAct);
     schedule();
     return true;
@@ -131,9 +131,9 @@ bool QIec104Apci::testConnection()
 bool QIec104Apci::sendPayload(QByteArrayView asdu)
 {
     if (!online() || asdu.isEmpty() || asdu.size() > Frame::maxPayload
-        || queued() >= m_params.maxQueuedAsdus)
+        || queued() >= _params.maxQueuedAsdus)
         return false;
-    m_queue.enqueue(QByteArray(asdu.data(), asdu.size()));
+    _queue.enqueue(QByteArray(asdu.data(), asdu.size()));
     flush();
     schedule();
     return true;
@@ -141,27 +141,27 @@ bool QIec104Apci::sendPayload(QByteArrayView asdu)
 
 void QIec104Apci::flush()
 {
-    if (m_flushing)
+    if (_flushing)
         return;
-    QScopedValueRollback<bool> guard(m_flushing, true);
-    while (m_state == State::Active && !m_queue.isEmpty() && outstanding() < m_params.k) {
-        const bool full = queued() == m_params.maxQueuedAsdus;
-        const Frame frame{Frame::Information, m_send, m_receive, m_queue.dequeue()};
-        m_send = nextNumber(m_send);
-        m_sent.enqueue(now());
-        m_pendingAck = 0; // N(R) confirms all received I frames.
+    QScopedValueRollback<bool> guard(_flushing, true);
+    while (_state == State::Active && !_queue.isEmpty() && outstanding() < _params.k) {
+        const bool full = queued() == _params.maxQueuedAsdus;
+        const Frame frame{Frame::Information, _send, _receive, _queue.dequeue()};
+        _send = nextNumber(_send);
+        _sent.enqueue(now());
+        _pendingAck = 0; // N(R) confirms all received I frames.
         emit apduReady(frame.encode());
-        if (full && online() && queued() < m_params.maxQueuedAsdus)
+        if (full && online() && queued() < _params.maxQueuedAsdus)
             emit queueSpaceAvailable();
     }
 }
 
 void QIec104Apci::acknowledge()
 {
-    if (!m_pendingAck)
+    if (!_pendingAck)
         return;
-    m_pendingAck = 0;
-    const Frame frame{Frame::Supervisory, 0, m_receive};
+    _pendingAck = 0;
+    const Frame frame{Frame::Supervisory, 0, _receive};
     emit apduReady(frame.encode());
 }
 
@@ -169,14 +169,14 @@ void QIec104Apci::receiveBytes(QByteArrayView bytes)
 {
     while (online() && !bytes.isEmpty()) {
         Frame frame{};
-        const auto result = m_parser.next(bytes, frame);
+        const auto result = _parser.next(bytes, frame);
         if (result == QIec104Parser::Invalid) {
             fail(QStringLiteral("Invalid IEC 104 APDU"));
             return;
         }
         if (result == QIec104Parser::More)
             break;
-        m_idleSince = now();
+        _idleSince = now();
         handle(frame);
     }
     schedule();
@@ -190,40 +190,40 @@ void QIec104Apci::handle(const Frame &frame)
     }
     // A client may still receive data in flight until STOPDT con.
     if (frame.type == Frame::Information) {
-        if (m_state != State::Active && !(m_role == Role::Client && m_state == State::Stopping)) {
+        if (_state != State::Active && !(_role == Role::Client && _state == State::Stopping)) {
             fail(QStringLiteral("I frame outside data transfer"));
             return;
         }
-        if (frame.ns != m_receive) {
+        if (frame.ns != _receive) {
             fail(QStringLiteral("Unexpected N(S)"));
             return;
         }
     }
     // Distance from the peer's next expected sequence to our next send.
-    const auto remaining = (m_send + 32768 - frame.nr) & 0x7fff;
+    const auto remaining = (_send + 32768 - frame.nr) & 0x7fff;
     if (remaining > outstanding()) {
         fail(QStringLiteral("Invalid N(R)"));
         return;
     }
     while (outstanding() > remaining)
-        m_sent.dequeue();
+        _sent.dequeue();
     if (frame.type == Frame::Information) {
-        m_receive = nextNumber(m_receive);
-        if (!m_pendingAck)
-            m_ackSince = now();
-        ++m_pendingAck;
+        _receive = nextNumber(_receive);
+        if (!_pendingAck)
+            _ackSince = now();
+        ++_pendingAck;
         emit payloadReceived(frame.payload);
     }
     flush();
-    if (m_pendingAck >= m_params.w || m_state == State::Stopping)
+    if (_pendingAck >= _params.w || _state == State::Stopping)
         acknowledge();
     finishStop();
 }
 
 void QIec104Apci::finishStop()
 {
-    if (m_role == Role::Server && m_state == State::Stopping && m_sent.isEmpty()) {
-        m_state = State::Stopped;
+    if (_role == Role::Server && _state == State::Stopping && _sent.isEmpty()) {
+        _state = State::Stopped;
         sendControl(Frame::StopCon);
     }
 }
@@ -232,33 +232,34 @@ void QIec104Apci::handleControl(Frame::Type type)
 {
     if (type == Frame::TestAct) {
         sendControl(Frame::TestCon);
-    } else if (type == Frame::TestCon && m_testSince) {
-        m_testSince.reset();
-    } else if (type == Frame::StartAct && m_role == Role::Server
-               && (m_state == State::Stopped || m_state == State::Active)) {
-        const bool changed = m_state == State::Stopped;
-        m_state = State::Active;
+    } else if (type == Frame::TestCon && _testSince) {
+        _testSince.reset();
+    } else if (type == Frame::StartAct && _role == Role::Server
+               && (_state == State::Stopped || _state == State::Active)) {
+        const bool changed = _state == State::Stopped;
+        _state = State::Active;
         sendControl(Frame::StartCon);
-        if (changed && m_state == State::Active)
+        if (changed && _state == State::Active)
             emit dataTransferChanged(true);
         flush();
-    } else if (type == Frame::StartCon && m_state == State::Starting) {
-        m_controlSince.reset();
-        m_state = State::Active;
+    } else if (type == Frame::StartCon && _state == State::Starting) {
+        _controlSince.reset();
+        _state = State::Active;
         emit dataTransferChanged(true);
         flush();
-    } else if (type == Frame::StopAct && m_role == Role::Server
-               && (m_state == State::Active || m_state == State::Stopped)) {
-        const bool changed = m_state == State::Active;
-        m_state = State::Stopping;
+    } else if (type == Frame::StopAct && _role == Role::Server
+               && (_state == State::Active || _state == State::Stopped)) {
+        const bool changed = _state == State::Active;
+        _state = State::Stopping;
         if (changed)
             emit dataTransferChanged(false);
         acknowledge();
         finishStop();
-    } else if (type == Frame::StopCon && m_role == Role::Client && m_state == State::Stopping
-               && m_sent.isEmpty()) {
-        m_controlSince.reset();
-        m_state = State::Stopped;
+    } else if (type == Frame::StopCon && _role == Role::Client && _state == State::Stopping
+               && _sent.isEmpty()) {
+        _controlSince.reset();
+        _state = State::Stopped;
+        emit stopConfirmed();
     } else {
         fail(QStringLiteral("Unexpected IEC 104 U frame"));
     }
@@ -266,26 +267,26 @@ void QIec104Apci::handleControl(Frame::Type type)
 
 void QIec104Apci::schedule()
 {
-    if (m_clock || (!online() && m_state != State::Connecting))
+    if (_clock || (!online() && _state != State::Connecting))
         return;
-    qint64 deadline = m_idleSince + ms(m_params.t0);
+    qint64 deadline = _idleSince + ms(_params.t0);
     if (online()) {
-        deadline = m_testSince ? *m_testSince + ms(m_params.t1) : m_idleSince + ms(m_params.t3);
-        if (m_controlSince)
-            deadline = qMin(deadline, *m_controlSince + ms(m_params.t1));
-        if (!m_sent.isEmpty())
-            deadline = qMin(deadline, m_sent.head() + ms(m_params.t1));
-        if (m_pendingAck)
-            deadline = qMin(deadline, m_ackSince + ms(m_params.t2));
+        deadline = _testSince ? *_testSince + ms(_params.t1) : _idleSince + ms(_params.t3);
+        if (_controlSince)
+            deadline = qMin(deadline, *_controlSince + ms(_params.t1));
+        if (!_sent.isEmpty())
+            deadline = qMin(deadline, _sent.head() + ms(_params.t1));
+        if (_pendingAck)
+            deadline = qMin(deadline, _ackSince + ms(_params.t2));
     }
-    m_timer.start(int(qMax<qint64>(0, deadline - now())));
+    _timer.start(int(qMax<qint64>(0, deadline - now())));
 }
 
 void QIec104Apci::checkTimeouts()
 {
     const auto time = now();
-    if (m_state == State::Connecting) {
-        if (time - m_idleSince >= ms(m_params.t0))
+    if (_state == State::Connecting) {
+        if (time - _idleSince >= ms(_params.t0))
             fail(QStringLiteral("t0: connection timed out"));
         else
             schedule();
@@ -293,15 +294,15 @@ void QIec104Apci::checkTimeouts()
     }
     if (!online())
         return;
-    const auto expired = [&](qint64 start) { return time - start >= ms(m_params.t1); };
-    if ((m_controlSince && expired(*m_controlSince)) || (m_testSince && expired(*m_testSince))
-        || (!m_sent.isEmpty() && expired(m_sent.head()))) {
+    const auto expired = [&](qint64 start) { return time - start >= ms(_params.t1); };
+    if ((_controlSince && expired(*_controlSince)) || (_testSince && expired(*_testSince))
+        || (!_sent.isEmpty() && expired(_sent.head()))) {
         fail(QStringLiteral("t1: confirmation timed out"));
         return;
     }
-    if (m_pendingAck && time - m_ackSince >= ms(m_params.t2))
+    if (_pendingAck && time - _ackSince >= ms(_params.t2))
         acknowledge();
-    if (!m_testSince && time - m_idleSince >= ms(m_params.t3))
+    if (!_testSince && time - _idleSince >= ms(_params.t3))
         testConnection();
     schedule();
 }

@@ -44,10 +44,10 @@ private:
         bool selected;
         bool confirmed = false;
     };
-    QIecApplicationParameters m_parameters;
-    QHash<quint32, Policy> m_policy;
-    QHash<quint32, Operation> m_operations;
-    quint64 m_nextId = 0;
-    int m_selectionMs = 10000;
-    int m_executionMs = 30000;
+    QIecApplicationParameters _parameters;
+    QHash<quint32, Policy> _policy;
+    QHash<quint32, Operation> _operations;
+    quint64 _nextId = 0;
+    int _selectionMs = 10000;
+    int _executionMs = 30000;
 };

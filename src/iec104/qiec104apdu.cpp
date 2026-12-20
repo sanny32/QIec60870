@@ -60,24 +60,24 @@ std::optional<QIec104Apdu> QIec104Apdu::decode(QByteArrayView frame)
 QIec104Parser::Result QIec104Parser::next(QByteArrayView &bytes, QIec104Apdu &out)
 {
     const auto fill = [&](qsizetype size) {
-        const auto count = qMin(size - m_buffer.size(), bytes.size());
+        const auto count = qMin(size - _buffer.size(), bytes.size());
         if (count > 0) {
-            m_buffer.append(bytes.data(), count);
+            _buffer.append(bytes.data(), count);
             bytes = bytes.sliced(count);
         }
-        return m_buffer.size() >= size;
+        return _buffer.size() >= size;
     };
     const bool header = fill(2);
-    if (!m_buffer.isEmpty() && m_buffer.at(0) != 0x68)
+    if (!_buffer.isEmpty() && _buffer.at(0) != 0x68)
         return Invalid;
     if (!header)
         return More;
-    const auto length = quint8(m_buffer.at(1));
+    const auto length = quint8(_buffer.at(1));
     if (length < 4 || length > 253)
         return Invalid;
     if (!fill(length + 2))
         return More;
-    auto frame = QIec104Apdu::decode(m_buffer);
+    auto frame = QIec104Apdu::decode(_buffer);
     if (!frame)
         return Invalid;
     out = std::move(*frame);

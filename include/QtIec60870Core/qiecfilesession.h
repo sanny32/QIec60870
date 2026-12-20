@@ -36,10 +36,10 @@ public:
 
     bool setTimeout(int inactivityMs);
     void cancel();
-    bool isBusy() const { return m_phase != Phase::Idle; }
-    QString errorString() const { return m_error; }
+    bool isBusy() const { return _phase != Phase::Idle; }
+    QString errorString() const { return _error; }
     std::optional<QByteArray> receivedFile() const;
-    QList<QIecInformationObject> directory() const { return m_directory; }
+    QList<QIecInformationObject> directory() const { return _directory; }
 
 signals:
     void incomingRequest(quint64 id, QIecAsdu request);
@@ -64,20 +64,20 @@ private:
     void send(const QIecAsdu &a);
     void closed();
 
-    QPointer<QIecEndpoint> m_endpoint;
-    quint16 m_station;
-    QIecApplicationParameters m_parameters;
-    Address m_address{};
-    Phase m_phase = Phase::Idle;
-    quint64 m_id = 0;
-    QIecAsdu m_request;
-    std::optional<QIecFileTransfer> m_transfer;
-    QList<QIecAsdu> m_listing;
-    QList<QIecInformationObject> m_directory;
-    int m_limit = 0;
-    quint32 m_reported = 0;
-    quint32 m_total = 0;
-    QTimer m_timeout;
-    QTimer m_pump;
-    QString m_error;
+    QPointer<QIecEndpoint> _endpoint;
+    quint16 _station;
+    QIecApplicationParameters _parameters;
+    Address _address{};
+    Phase _phase = Phase::Idle;
+    quint64 _id = 0;
+    QIecAsdu _request;
+    std::optional<QIecFileTransfer> _transfer;
+    QList<QIecAsdu> _listing;
+    QList<QIecInformationObject> _directory;
+    int _limit = 0;
+    quint32 _reported = 0;
+    quint32 _total = 0;
+    QTimer _timeout;
+    QTimer _pump;
+    QString _error;
 };

@@ -19,11 +19,11 @@ class QIecSlaveApplication : public QObject
 public:
     explicit QIecSlaveApplication(QIecEndpoint &endpoint, quint16 station,
                                   QIecAsduValidator validator = {}, QObject *parent = nullptr);
-    QIecCommandHandler *commands() { return &m_commands; }
+    QIecCommandHandler *commands() { return &_commands; }
     // Only typeId and objects are taken from the supplied batches.
     bool respondToInterrogation(quint64 id, const QList<QIecAsdu> &batches);
     bool rejectInterrogation(quint64 id);
-    void setInterrogationTimeout(int ms) { if (ms > 0) m_timeoutMs = ms; }
+    void setInterrogationTimeout(int ms) { if (ms > 0) _timeoutMs = ms; }
 
     // Respond to serviceRequested once. Reads use respondToRead or rejectService.
     // For P_ME, actual may contain the parameter in effect after processing.
@@ -32,8 +32,8 @@ public:
     bool confirmService(quint64 id, bool accepted,
                         std::optional<QIecInformationObject::Payload> actual = {});
     bool rejectService(quint64 id);
-    void setServiceTimeout(int ms) { if (ms > 0) m_serviceTimeoutMs = ms; }
-    quint16 loadedDelayMs() const { return m_delayMs; }
+    void setServiceTimeout(int ms) { if (ms > 0) _serviceTimeoutMs = ms; }
+    quint16 loadedDelayMs() const { return _delayMs; }
 
     bool endOfInitialization(QIecEndOfInitialization info = {});
     bool publish(const QList<QIecAsdu> &batches, QIecCause cause = QIecCause::Spontaneous);
@@ -56,7 +56,7 @@ signals:
 
 private:
     void receive(QIecAsdu request);
-    void send(const QIecAsdu &reply);
+    bool send(const QIecAsdu &reply);
     void closed();
     void receiveService(QIecAsdu request);
     void receiveInterrogation(const QIecAsdu &request);
@@ -64,19 +64,19 @@ private:
     std::optional<QList<QIecAsdu>> buildFrames(const QList<QIecAsdu> &batches,
                                               QIecCauseOfTransmission cause) const;
 
-    QPointer<QIecEndpoint> m_endpoint;
-    quint16 m_station;
-    QIecAsduValidator m_validator;
-    QIecCommandHandler m_commands;
-    quint64 m_nextId = 0;
-    quint64 m_active = 0;
-    bool m_sending = false;
-    QIecAsdu m_interrogation;
-    int m_timeoutMs = 10000;
-    int m_serviceTimeoutMs = 10000;
-    QHash<quint64, QIecAsdu> m_services;
-    quint16 m_delayMs = 0;
-    QTimer m_periodic;
-    QSharedPointer<DataProvider> m_provider;
-    QIecCause m_periodicCause = QIecCause::Periodic;
+    QPointer<QIecEndpoint> _endpoint;
+    quint16 _station;
+    QIecAsduValidator _validator;
+    QIecCommandHandler _commands;
+    quint64 _nextId = 0;
+    quint64 _active = 0;
+    bool _sending = false;
+    QIecAsdu _interrogation;
+    int _timeoutMs = 10000;
+    int _serviceTimeoutMs = 10000;
+    QHash<quint64, QIecAsdu> _services;
+    quint16 _delayMs = 0;
+    QTimer _periodic;
+    QSharedPointer<DataProvider> _provider;
+    QIecCause _periodicCause = QIecCause::Periodic;
 };

@@ -29,8 +29,8 @@ class QIec104Parser
 public:
     enum Result { More, Ready, Invalid };
     Result next(QByteArrayView &bytes, QIec104Apdu &out);
-    void reset() { m_buffer.clear(); }
+    void reset() { _buffer.clear(); }
 
 private:
-    QByteArray m_buffer;
+    QByteArray _buffer;
 };
