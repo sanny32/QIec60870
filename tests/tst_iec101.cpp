@@ -202,6 +202,25 @@ void checkRead(QIecTransaction::Handle tx, int value)
     CHECK(std::get<QIecScaledValue>(tx->lastResponse()->objects.first().payload).value == value);
 }
 
+void retryStatistics()
+{
+    Wire bus;
+    Params params;
+    params.responseTimeoutMs = 20;
+    params.maxRetries = 2;
+    QIec101Master master;
+    QList<QByteArray> frames;
+    QObject::connect(&master, &QIecTransportEndpoint::frameSent,
+                     [&](const QByteArray &frame) { frames.append(frame); });
+    CHECK(master.openDevice(bus, params));
+    WAIT(master.statistics().errors);
+    const auto stats = master.statistics();
+    CHECK(stats.retries == 2 && stats.errors == 1 && stats.framesSent == 3);
+    CHECK(frames.size() == 3 && frames[0] == frames[1] && frames[0] == frames[2]);
+    CHECK(stats.bytesSent == quint64(frames[0].size()) * 3 && !stats.bytesReceived);
+    master.close();
+}
+
 void multidrop()
 {
     Wire bus, left, right;
@@ -227,6 +246,11 @@ void multidrop()
     auto tx2 = other.read(42, 7);
     checkRead(tx, 11);
     checkRead(tx2, 22);
+    const auto stats = master.statistics();
+    CHECK(stats.framesSent && stats.framesReceived && !stats.errors);
+    CHECK(stats.bytesSent >= stats.framesSent && stats.bytesReceived >= stats.framesReceived);
+    master.resetStatistics();
+    CHECK(!master.statistics().framesSent && !master.statistics().bytesReceived);
     int events = 0;
     QObject::connect(&other, &QIecMasterApplication::monitoringReceived, [&](QIecAsdu) { ++events; });
     const QIecAsdu event{QIecTypeId::M_SP_NA_1, {QIecCause::Spontaneous}, 42, false,
@@ -350,6 +374,7 @@ int main(int argc, char **argv)
     secondary();
     priority();
     retry();
+    retryStatistics();
     multidrop();
     balancedRecovery();
     balanced(0);

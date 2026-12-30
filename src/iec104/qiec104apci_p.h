@@ -39,6 +39,7 @@ public:
     qsizetype outstanding() const { return _sent.size(); }
 
 signals:
+    void frameReceived(const QByteArray &frame);
     void apduReady(const QByteArray &apdu);
     void payloadReceived(const QByteArray &asdu);
     void dataTransferChanged(bool active);

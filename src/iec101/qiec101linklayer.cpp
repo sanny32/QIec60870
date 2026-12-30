@@ -190,6 +190,7 @@ void QIec101LinkLayer::timeout()
         return;
     }
     ++_pending->retries;
+    emit retrying();
     _timer.start(_params.responseTimeoutMs);
     emit frameReady(_pending->bytes);
 }
@@ -213,13 +214,17 @@ void QIec101LinkLayer::receiveBytes(QByteArrayView bytes)
 {
     while (_running && (!bytes.isEmpty() || _parser.partial())) {
         QIec101Frame frame;
-        const auto result = _parser.next(bytes, _params.linkAddressSize, frame);
+        QByteArray wire;
+        const auto result = _parser.next(bytes, _params.linkAddressSize, frame, &wire);
         if (result == QIec101Parser::More)
             break;
         if (result == QIec101Parser::Invalid) {
             emit errorOccurred(_params.linkAddress, QStringLiteral("Invalid FT1.2 frame"));
             continue;
         }
+        emit frameReceived(wire);
+        if (!_running)
+            return;
         if (!frame.single && (balanced() ? (frame.control & 0x80) == direction() : (frame.control & 0x80) != 0))
             continue;
         if (frame.control & prm)

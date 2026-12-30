@@ -30,6 +30,8 @@ public:
     void receiveBytes(QByteArrayView bytes);
 
 signals:
+    void frameReceived(const QByteArray &frame);
+    void retrying();
     void frameReady(QByteArray frame);
     void userDataReceived(quint16 address, QByteArray data);
     void linkChanged(quint16 address, bool ready);

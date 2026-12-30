@@ -183,7 +183,8 @@ void QIec104Apci::receiveBytes(QByteArrayView bytes)
 {
     while (online() && !bytes.isEmpty()) {
         Frame frame{};
-        const auto result = _parser.next(bytes, frame);
+        QByteArray wire;
+        const auto result = _parser.next(bytes, frame, &wire);
         if (result == QIec104Parser::Invalid) {
             fail(QStringLiteral("Invalid IEC 104 APDU"));
             return;
@@ -191,7 +192,9 @@ void QIec104Apci::receiveBytes(QByteArrayView bytes)
         if (result == QIec104Parser::More)
             break;
         _idleSince = now();
-        handle(frame);
+        emit frameReceived(wire);
+        if (online())
+            handle(frame);
     }
     schedule();
 }

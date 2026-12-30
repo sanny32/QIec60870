@@ -48,7 +48,7 @@ jobs:
         shell: bash
         run: |
           cmake -S . -B build -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR;$RUNNER_TEMP/lib60870" \
-            -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DQIEC60870_BUILD_EXAMPLES=ON \
             -DQIEC60870_TEST_LIB60870=${{ runner.os == 'Linux' && 'ON' || 'OFF' }}
 
       - name: Build
@@ -56,3 +56,11 @@ jobs:
 
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure --no-tests=error
+
+      - name: Build examples against installed package
+        shell: bash
+        run: |
+          cmake --install build --config Release --prefix "$RUNNER_TEMP/qiec"
+          cmake -S examples -B consumer -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/qiec;$QT_ROOT_DIR"
+          cmake --build consumer --config Release --parallel

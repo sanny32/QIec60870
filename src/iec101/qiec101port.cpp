@@ -38,7 +38,7 @@ private:
 };
 
 QIec101Port::QIec101Port(bool master, QObject *parent)
-    : QIecEndpoint(parent), _master(master)
+    : QIecTransportEndpoint(parent), _master(master)
 {
 }
 
@@ -87,9 +87,15 @@ bool QIec101Port::openDevice(QIODevice &device, const QIec101Parameters &p)
             return;
         }
         _output.append(frame);
+        emit frameSent(frame);
         writeAvailable();
     });
-    connect(_link, &QIec101LinkLayer::errorOccurred, this, &QIec101Port::linkError);
+    connect(_link, &QIec101LinkLayer::frameReceived, this, &QIecTransportEndpoint::frameReceived);
+    connect(_link, &QIec101LinkLayer::retrying, this, [this] { recordRetry(); });
+    connect(_link, &QIec101LinkLayer::errorOccurred, this, [this](quint16 address, const QString &error) {
+        recordError(error);
+        emit linkError(address, error);
+    });
     connect(_link, &QIec101LinkLayer::linkChanged, this, [this](quint16 address, bool ready) {
         if (auto *target = endpoint(address)) {
             if (ready)
@@ -192,6 +198,7 @@ QIecEndpoint *QIec101Port::addEndpoint(quint16 address)
         return nullptr;
     auto *station = new QIec101Station(this, address);
     _stations.insert(address, station);
+    connect(station, &QIecEndpoint::errorOccurred, this, [this](const QString &error) { recordError(error); });
     connect(station, &QObject::destroyed, this, [this, station, address] {
         if (_stations.value(address) == station) {
             _stations.remove(address);

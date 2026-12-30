@@ -5,16 +5,39 @@
 #include <QtIec60870Core/qiecasducodec.h>
 #include <QtIec60870Core/qiecasduvalidator.h>
 #include <QtNetwork/QTcpSocket>
+#ifdef QIEC104_HAS_TLS
+#include <QtNetwork/QSslSocket>
+#endif
 #include "qiec104apci_p.h"
 
 QIec104Connection::QIec104Connection(QObject *parent)
-    : QIecEndpoint(parent)
+    : QIecTransportEndpoint(parent)
 {
 }
 
 bool QIec104Connection::isConnected() const
 {
-    return !_closing && _socket && _socket->state() == QAbstractSocket::ConnectedState;
+    return !_closing && _socket && _socket->state() == QAbstractSocket::ConnectedState
+        && _apci->state() != QIec104Apci::State::Connecting
+        && _apci->state() != QIec104Apci::State::Failed;
+}
+
+#ifdef QIEC104_HAS_TLS
+QSslCertificate QIec104Connection::peerCertificate() const
+{
+    const auto *socket = qobject_cast<QSslSocket *>(_socket);
+    return socket && socket->isEncrypted() ? socket->peerCertificate() : QSslCertificate{};
+}
+#endif
+
+bool QIec104Connection::isEncrypted() const
+{
+#ifdef QIEC104_HAS_TLS
+    const auto *socket = qobject_cast<QSslSocket *>(_socket);
+    return socket && socket->isEncrypted();
+#else
+    return false;
+#endif
 }
 
 bool QIec104Connection::isDataTransferActive() const
@@ -48,7 +71,10 @@ void QIec104Connection::attach(QTcpSocket *socket, const QIec104ConnectionParame
     connect(_apci, &QIec104Apci::apduReady, this, [this, socket](const QByteArray &frame) {
         if (socket->write(frame) != frame.size())
             finish(socket->errorString());
+        else
+            emit frameSent(frame);
     });
+    connect(_apci, &QIec104Apci::frameReceived, this, &QIecTransportEndpoint::frameReceived);
     connect(_apci, &QIec104Apci::payloadReceived, this, [this](const QByteArray &payload) {
         QString error;
         const auto asdu = QIecAsduCodec{}.decode(payload, {}, &error);
@@ -72,7 +98,7 @@ void QIec104Connection::attach(QTcpSocket *socket, const QIec104ConnectionParame
 
 void QIec104Connection::readAvailable()
 {
-    if (_socket && _socket->bytesAvailable()) {
+    if (isConnected() && _socket->bytesAvailable()) {
         const auto bytes = _socket->readAll();
         _apci->receiveBytes(bytes);
     }

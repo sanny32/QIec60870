@@ -57,7 +57,7 @@ std::optional<QIec104Apdu> QIec104Apdu::decode(QByteArrayView frame)
     return QIec104Apdu{Type(first)};
 }
 
-QIec104Parser::Result QIec104Parser::next(QByteArrayView &bytes, QIec104Apdu &out)
+QIec104Parser::Result QIec104Parser::next(QByteArrayView &bytes, QIec104Apdu &out, QByteArray *wire)
 {
     const auto fill = [&](qsizetype size) {
         const auto count = qMin(size - _buffer.size(), bytes.size());
@@ -81,6 +81,8 @@ QIec104Parser::Result QIec104Parser::next(QByteArrayView &bytes, QIec104Apdu &ou
     if (!frame)
         return Invalid;
     out = std::move(*frame);
+    if (wire)
+        *wire = _buffer;
     reset();
     return Ready;
 }

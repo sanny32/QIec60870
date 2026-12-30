@@ -17,6 +17,8 @@ qiec_module(QtIec60870Core
     ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiectransaction.h
     ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiectransactionmanager.h
     ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiectypes.h
+    ${PROJECT_SOURCE_DIR}/include/QtIec60870Core/qiectransportendpoint.h
+    qiectransportendpoint.cpp
     qiecasdubuilder.cpp
     qiecasducodec.cpp
     qiecasduformat_p.h

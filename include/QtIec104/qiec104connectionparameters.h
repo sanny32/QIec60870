@@ -6,6 +6,10 @@
 #include <QtCore/QtGlobal>
 #include <chrono>
 #include <limits>
+#ifdef QIEC104_HAS_TLS
+#include <QtNetwork/QSslConfiguration>
+#include <optional>
+#endif
 
 struct QIec104ConnectionParameters
 {
@@ -18,6 +22,12 @@ struct QIec104ConnectionParameters
     quint16 maxQueuedAsdus = 1024; // Waiting to send, excluding the k in flight.
 
     bool autoStart = true; // Client sends STARTDT act on TCP connection.
+
+#ifdef QIEC104_HAS_TLS
+    // Empty selects plain TCP. TLS always verifies the server certificate.
+    std::optional<QSslConfiguration> tls;
+    QString tlsPeerName; // Defaults to the host passed to connectToHost().
+#endif
 
     constexpr bool isValid() const noexcept
     {

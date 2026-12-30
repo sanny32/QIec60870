@@ -4,7 +4,7 @@
 #pragma once
 
 #include "qiec101parameters.h"
-#include <QtIec60870Core/qiecendpoint.h>
+#include <QtIec60870Core/qiectransportendpoint.h>
 #include <QtIec60870Core/qiecasduvalidator.h>
 #include <QtCore/QPointer>
 #include <QtCore/QHash>
@@ -13,7 +13,7 @@ class QIec101LinkLayer;
 class QIec101Station;
 
 // One physical line. The port itself is the endpoint for parameters.linkAddress.
-class QIec101Port : public QIecEndpoint
+class QIec101Port : public QIecTransportEndpoint
 {
     Q_OBJECT
 public:

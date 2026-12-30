@@ -4,18 +4,22 @@
 #pragma once
 
 #include "qiec104connectionparameters.h"
-#include <QtIec60870Core/qiecendpoint.h>
+#include <QtIec60870Core/qiectransportendpoint.h>
 #include <QtNetwork/QHostAddress>
 
 class QIec104Apci;
 class QTcpSocket;
 
 // Shared transport for a client or one accepted server connection.
-class QIec104Connection : public QIecEndpoint
+class QIec104Connection : public QIecTransportEndpoint
 {
     Q_OBJECT
 public:
     bool isConnected() const;
+    bool isEncrypted() const;
+#ifdef QIEC104_HAS_TLS
+    QSslCertificate peerCertificate() const;
+#endif
     bool isDataTransferActive() const;
     virtual QHostAddress peerAddress() const;
     virtual quint16 peerPort() const;

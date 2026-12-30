@@ -20,7 +20,7 @@ class QIec101Parser
 {
 public:
     enum Result { More, Ready, Invalid };
-    Result next(QByteArrayView &bytes, int width, QIec101Frame &frame);
+    Result next(QByteArrayView &bytes, int width, QIec101Frame &frame, QByteArray *wire = nullptr);
     bool partial() const { return !_buffer.isEmpty(); }
     void reset() { _buffer.clear(); }
 

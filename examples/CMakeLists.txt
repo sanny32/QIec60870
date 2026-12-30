@@ -1,0 +1,17 @@
+cmake_minimum_required(VERSION 3.21)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    project(QIec60870Examples LANGUAGES CXX)
+    find_package(QIec60870 CONFIG REQUIRED)
+endif()
+
+function(add_iec_example name module)
+    if(TARGET QIec60870::${module})
+        add_executable(${name} ${name}.cpp)
+        target_link_libraries(${name} PRIVATE QIec60870::${module})
+    endif()
+endfunction()
+
+add_iec_example(iec101_master QtIec101)
+add_iec_example(iec101_slave QtIec101)
+add_iec_example(iec104_client QtIec104)
+add_iec_example(iec104_server QtIec104)

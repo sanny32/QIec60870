@@ -36,7 +36,7 @@ QByteArray QIec101Frame::encode(int width) const
     return out;
 }
 
-QIec101Parser::Result QIec101Parser::next(QByteArrayView &bytes, int width, QIec101Frame &frame)
+QIec101Parser::Result QIec101Parser::next(QByteArrayView &bytes, int width, QIec101Frame &frame, QByteArray *wire)
 {
     if (width < 0 || width > 2)
         return Invalid;
@@ -49,6 +49,8 @@ QIec101Parser::Result QIec101Parser::next(QByteArrayView &bytes, int width, QIec
         }
         const auto start = quint8(_buffer.at(0));
         if (start == 0xe5) {
+            if (wire)
+                *wire = _buffer;
             reset();
             frame = {0, 0, {}, true};
             return Ready;
@@ -78,6 +80,8 @@ QIec101Parser::Result QIec101Parser::next(QByteArrayView &bytes, int width, QIec
         frame = {quint8(view[offset]), 0, _buffer.mid(offset + 1 + width, length - 1 - width)};
         for (int i = 0; i < width; ++i)
             frame.address |= quint16(quint8(view[offset + 1 + i])) << (8 * i);
+        if (wire)
+            *wire = _buffer;
         reset();
         return Ready;
     }
